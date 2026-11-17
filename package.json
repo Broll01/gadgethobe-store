@@ -1,0 +1,10 @@
+{
+  "name": "gadgethobe-store",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "GadgetHobe e-commerce starter for Netlify and Supabase",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1"
+  }
+}
