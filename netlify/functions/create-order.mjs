@@ -5,7 +5,7 @@ export default async (req) => {
   if(req.method==="OPTIONS") return new Response(null,{status:204,headers:cors});
   if(req.method!=="POST") return reply(405,{error:"Method not allowed"});
   const {SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY}=process.env;
-  if(!SUPABASE_URL||!SUPABASE_SERVICE_ROLE_KEY) return reply(503,{error:"Store backend is not configured yet."});
+  if(!SUPABASE_URL||!SUPABASE_SERVICE_ROLE_KEY||SUPABASE_SERVICE_ROLE_KEY.startsWith("sb_publishable_")) return reply(503,{error:"Store backend is not configured yet."});
   try{
     const body=await req.json();
     const name=String(body.customer_name||"").trim(),phone=String(body.phone||"").trim(),address=String(body.address||"").trim();

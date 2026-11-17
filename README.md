@@ -37,8 +37,10 @@ This is a first working storefront + secure backend foundation. It is **not prod
 3. Select the repository. Publish directory is `.`; functions directory is `netlify/functions`.
 4. In Netlify Project configuration > Environment variables add:
    - `SUPABASE_URL`
-   - `SUPABASE_SERVICE_ROLE_KEY` (Functions scope)
+   - `SUPABASE_SERVICE_ROLE_KEY` (Functions scope): use the server-side secret key or legacy `service_role` key from Supabase. Do not use the browser's `sb_publishable_...` key here.
 5. Deploy. After changing environment variables, trigger a new deploy.
+
+If secrets scanning reports this variable in `config.js`, verify that the environment variable was not accidentally set to the public publishable key. Keep the public key in `config.js` and replace the server variable with the correct privileged credential; keep secrets scanning enabled. If an actual privileged credential was exposed, revoke or rotate it in Supabase and remove it from the affected files and repository history before deploying.
 
 ## Step 4 — Domain and free HTTPS
 1. In Netlify project > Domain management > Add a domain, enter `gadgethobe.com`.
