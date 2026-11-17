@@ -3,9 +3,9 @@
 This is a first working storefront + secure backend foundation. It is **not production-ready for live online payments** until SSLCommerz merchant credentials, payment validation and IPN handling have been configured and tested.
 
 ## Files
-- `index.html`, `style.css`, `app.js`: customer storefront
-- `admin.html`, `admin.js`: admin product/order dashboard
-- `config.js`: public Supabase URL + anon key (safe to expose with RLS)
+- `public/index.html`, `public/style.css`, `public/app.js`: customer storefront
+- `public/admin.html`, `public/admin.js`: admin product/order dashboard
+- `public/config.js`: public Supabase URL + anon key (safe to expose with RLS)
 - `supabase/schema.sql`: database tables and row-level security
 - `netlify/functions/create-order.mjs`: server-side order creation and server-side price/stock checks
 - `netlify.toml`: Netlify publish/function/security configuration
@@ -14,7 +14,7 @@ This is a first working storefront + secure backend foundation. It is **not prod
 1. Go to https://supabase.com and create a project.
 2. Open SQL Editor, paste all of `supabase/schema.sql`, and run it.
 3. In Project Settings > API, copy Project URL and anon/publishable key.
-4. Put those two values in `config.js`. Do not put the service-role key in this file.
+4. Put those two values in `public/config.js`. Do not put the service-role key in this file.
 5. Create an admin user in Authentication > Users. Copy that user's UUID.
 6. In SQL Editor run:
    `insert into public.profiles (id, role) values ('YOUR-USER-UUID', 'admin') on conflict (id) do update set role='admin';`
@@ -23,22 +23,28 @@ This is a first working storefront + secure backend foundation. It is **not prod
 ## Step 2 — Configure locally
 1. Install Node.js LTS from https://nodejs.org/
 2. Open this folder in VS Code.
-3. Rename `config.example.js` to `config.js` if using the example file; enter your Supabase URL and anon key.
+3. If configuring a new project, copy `config.example.js` to `public/config.js`; enter your Supabase URL and anon/publishable key.
 4. Run `npm install`.
 5. For local Netlify Functions, install Netlify CLI: `npm install -g netlify-cli`.
 6. Set local environment variables in a `.env` file (never commit it):
    `SUPABASE_URL=...`
    `SUPABASE_SERVICE_ROLE_KEY=...`
-7. Run `netlify dev` and open the local URL shown.
+7. Run `netlify dev --port 8889` and open the local URL shown.
 
 ## Step 3 — Deploy to Netlify
 1. Create a private GitHub repository and upload this project. Do not upload `.env` or secret keys.
 2. In Netlify choose Add new project > Import an existing project > GitHub.
-3. Select the repository. Publish directory is `.`; functions directory is `netlify/functions`.
+3. Select the repository. Publish directory is `public`; functions directory is `netlify/functions`. Only browser assets belong in `public`; backend source, SQL, and local environment files must stay outside it.
 4. In Netlify Project configuration > Environment variables add:
    - `SUPABASE_URL`
-   - `SUPABASE_SERVICE_ROLE_KEY` (Functions scope)
+   - `SUPABASE_SERVICE_ROLE_KEY` (Functions scope): use the Supabase server secret/service-role key, never the anon/publishable key from `public/config.js`.
 5. Deploy. After changing environment variables, trigger a new deploy.
+
+### Secret scanner configuration
+
+The failed deployment matched the browser's publishable key because that same public key was mistakenly configured as `SUPABASE_SERVICE_ROLE_KEY` in Netlify. Replace that environment variable with the server secret/service-role key from the same Supabase project. Keep the publishable key in `public/config.js` for the storefront and admin login. Do not disable secrets scanning or omit this variable from scanning.
+
+If an actual server secret/service-role key has ever been committed or published, revoke and rotate it in Supabase and update the Netlify environment variable. Removing a key from the current files does not revoke previous copies.
 
 ## Step 4 — Domain and free HTTPS
 1. In Netlify project > Domain management > Add a domain, enter `gadgethobe.com`.
