@@ -40,6 +40,14 @@ This is a first working storefront + secure backend foundation. It is **not prod
    - `SUPABASE_SERVICE_ROLE_KEY` (Functions scope)
 5. Deploy. After changing environment variables, trigger a new deploy.
 
+### Secrets scanning and Supabase key types
+
+`config.js` is public browser configuration. Its `supabaseAnonKey` must contain only a Supabase anon or publishable key. The Netlify `SUPABASE_SERVICE_ROLE_KEY` variable must contain the separate privileged service-role key (or Supabase secret API key), never the browser's publishable key. Keep the privileged key in the Functions scope.
+
+If Netlify reports that `SUPABASE_SERVICE_ROLE_KEY` matches `config.js`, first check whether the environment variable was mistakenly set to the public publishable key. Correct that variable instead of removing the public browser configuration or disabling secrets scanning. Local `.env` files are ignored by Git; never upload them as static site assets.
+
+If an actual privileged key was exposed, revoke or rotate it in Supabase, update the Netlify variable, and arrange repository-history cleanup separately. Ignoring a file does not remove earlier commits or revoke an exposed credential.
+
 ## Step 4 — Domain and free HTTPS
 1. In Netlify project > Domain management > Add a domain, enter `gadgethobe.com`.
 2. Follow the exact DNS records Netlify shows for your domain/provider. DNS values can differ by DNS provider and setup; do not blindly copy generic A records.
