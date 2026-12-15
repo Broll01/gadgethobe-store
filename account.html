@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#77c232">
 <title>My Account — Gadgethobe</title>
 <meta name="description" content="Sign in to Gadgethobe, view your orders and track your cash on delivery order.">
 <meta name="robots" content="noindex">
 <link rel="canonical" href="https://www.gadgethobe.com/account">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" sizes="512x512" href="/icon-512.svg"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Gadgethobe">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=20261215p">
+<link rel="stylesheet" href="/style.css?v=20261215r">
 </head><body>
 <div class="topline">Smart choices. Better gadgets. Nationwide delivery across Bangladesh.</div>
 <header class="site-header">
@@ -40,8 +40,8 @@
 <p class="account-sub" id="accountEmail"></p>
 <form id="profileForm" class="account-form">
 <label>Full name<input name="full_name" autocomplete="name"></label>
-<label>Phone<input name="phone" pattern="01[0-9]{9}" placeholder="01XXXXXXXXX" inputmode="numeric" autocomplete="tel"></label>
-<label>Delivery address<textarea name="address" rows="2" placeholder="House, road, area, district"></textarea></label>
+<label>Phone<input name="phone" pattern="01[0-9]{9}" placeholder="01XXXXXXXXX" inputmode="tel" autocomplete="tel"></label>
+<label>Delivery address<textarea name="address" rows="2" placeholder="House, road, area, district" autocomplete="street-address"></textarea></label>
 <label>Delivery area<select name="delivery_area"><option value="inside">Inside Dhaka — ৳60</option><option value="outside">Outside Dhaka — ৳100</option></select></label>
 <button class="button button-primary">Save details</button>
 <p class="form-message" id="profileMessage" role="status"></p>
@@ -57,7 +57,7 @@
 <p class="account-sub">No account needed — enter the order number from your confirmation and the phone number you ordered with.</p>
 <form id="trackForm" class="account-form">
 <label>Order number<input name="order_number" required placeholder="GH…" autocomplete="off"></label>
-<label>Phone number<input name="phone" required pattern="01[0-9]{9}" placeholder="01XXXXXXXXX" inputmode="numeric"></label>
+<label>Phone number<input name="phone" required pattern="01[0-9]{9}" placeholder="01XXXXXXXXX" inputmode="tel" autocomplete="tel"></label>
 <button class="button button-primary">Track order</button>
 <p class="form-message" id="trackMessage" role="status"></p>
 </form>
@@ -67,6 +67,7 @@
 <footer class="footer"><a class="brand brand-footer" href="/"><img class="brand-logo" src="/logo.svg" alt="Gadget হবে"></a>
 <p>Contact: <a href="https://wa.me/8801948807716" target="_blank" rel="noopener">WhatsApp 01948-807716</a> · <a href="mailto:hello@gadgethobe.com">hello@gadgethobe.com</a></p>
 <nav class="footer-links"><a href="/delivery">Delivery</a><a href="/returns">Returns &amp; refunds</a><a href="/warranty">Warranty</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></footer>
-<script src="/config.js?v=20261215p"></script>
-<script type="module" src="/account.js?v=20261215p"></script>
+<script src="/config.js?v=20261215r"></script>
+<script type="module" src="/account.js?v=20261215r"></script>
+<script>if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){});});}</script>
 </body></html>

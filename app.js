@@ -34,7 +34,7 @@ const areaLabel=()=>deliveryArea==="outside"?"Outside Dhaka":"Inside Dhaka";
 function setArea(a){deliveryArea=a==="outside"?"outside":"inside";localStorage.setItem("gh-area",deliveryArea);const c=$("#cartArea"),k=$("#checkoutArea");if(c)c.value=deliveryArea;if(k)k.value=deliveryArea;renderCart()}
 let wishlist=(()=>{try{const w=JSON.parse(localStorage.getItem("gh-wishlist")||"[]");return Array.isArray(w)?w.map(String):[]}catch(_){return[]}})();
 let recent=(()=>{try{const w=JSON.parse(localStorage.getItem("gh-recent")||"[]");return Array.isArray(w)?w.map(String):[]}catch(_){return[]}})();
-function cardHTML(p){const cat=normCategory(p.category),out=Number(p.stock)<=0,wish=wishlist.includes(String(p.id));return `<article class="product-card" data-detail="${safe(p.id)}" data-slug="${slugify(p.name)}" tabindex="0" role="button" aria-label="View ${safe(p.name)}"><div class="product-image"><img src="${safe(productImage(p))}" alt="${safe(p.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/placeholder.svg'">${p.badge?`<span class="product-badge">${safe(p.badge)}</span>`:""}<button type="button" class="wish-btn${wish?" active":""}" data-wish="${safe(p.id)}" aria-label="${wish?"Remove":"Add"} ${safe(p.name)} ${wish?"from":"to"} wishlist" aria-pressed="${wish}">${wish?"♥":"♡"}</button><button type="button" class="quick-btn" data-quick="${safe(p.id)}">Quick view</button></div><div class="product-info"><span class="product-category">${safe(cat)}</span><h3>${safe(p.name)}</h3>${p.brand?`<p class="product-brand">${safe(p.brand)}</p>`:""}<p class="product-desc">${safe(p.description||"Explore this gadget at Gadgethobe.")}</p><p class="stock-line ${out?"out":"in"}">${out?"Out of stock":"In stock"}${p.warranty?" · "+safe(p.warranty):""}</p><div class="product-bottom"><span class="price">${money(p.price)}</span><button class="add-button" aria-label="Add ${safe(p.name)} to cart" data-add="${safe(p.id)}" ${out?"disabled":""}>${out?"Out of stock":"+ Add"}</button></div></div></article>`}
+function cardHTML(p){const cat=normCategory(p.category),img=productImage(p),out=Number(p.stock)<=0,wish=wishlist.includes(String(p.id));return `<article class="product-card" data-detail="${safe(p.id)}" data-slug="${slugify(p.name)}" tabindex="0" role="button" aria-label="View ${safe(p.name)}"><div class="product-image"><img src="${safe(img)}" alt="${safe(p.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/placeholder.svg'">${p.badge?`<span class="product-badge">${safe(p.badge)}</span>`:""}${img===PLACEHOLDER?'<span class="photo-soon">Photo coming soon</span>':""}<button type="button" class="wish-btn${wish?" active":""}" data-wish="${safe(p.id)}" aria-label="${wish?"Remove":"Add"} ${safe(p.name)} ${wish?"from":"to"} wishlist" aria-pressed="${wish}">${wish?"♥":"♡"}</button><button type="button" class="quick-btn" data-quick="${safe(p.id)}">Quick view</button></div><div class="product-info"><span class="product-category">${safe(cat)}</span><h3>${safe(p.name)}</h3>${p.brand?`<p class="product-brand">${safe(p.brand)}</p>`:""}<p class="product-desc">${safe(p.description||"Explore this gadget at Gadgethobe.")}</p><p class="stock-line ${out?"out":"in"}">${out?"Out of stock":"In stock"}${p.warranty?" · "+safe(p.warranty):""}</p><div class="product-bottom"><span class="price">${money(p.price)}</span><button class="add-button" aria-label="Add ${safe(p.name)} to cart" data-add="${safe(p.id)}" ${out?"disabled":""}>${out?"Out of stock":"+ Add"}</button></div></div></article>`}
 function renderSaved(){const rg=$("#recentGrid"),wg=$("#wishGrid");if(rg){const items=recent.map(id=>products.find(p=>String(p.id)===id)).filter(Boolean).slice(0,4);$("#recentSection").hidden=!items.length||isProductPage();rg.innerHTML=items.map(cardHTML).join("")}if(wg){const items=wishlist.map(id=>products.find(p=>String(p.id)===id)).filter(Boolean);$("#wishSection").hidden=!items.length||isProductPage();wg.innerHTML=items.map(cardHTML).join("")}}
 function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2400)}
 function reconcileCart(){let changed=false;const byName=new Map(products.map(p=>[String(p.name).toLowerCase(),p]));const byId=new Map(products.map(p=>[String(p.id),p]));
@@ -55,7 +55,7 @@ async function loadProducts(){const g=$("#productGrid");if(g&&!isProductPage())g
       for(const p of approvedCatalogue)if(!seen.has(p.name.toLowerCase()))merged.push(p);
       products=merged;
     } else if(error) console.warn("Product load:",error.message);}
-  reconcileCart();populateBrands();renderProducts();renderSaved();route();
+  reconcileCart();populateBrands();renderProducts();renderSaved();renderFeatured();renderCategoryCounts();route();
 }
 function populateBrands(){const sel=$("#brandSelect");if(!sel)return;const brands=[...new Set(products.map(p=>p.brand).filter(Boolean))].sort();sel.innerHTML='<option value="All">All brands</option>'+brands.map(b=>`<option value="${safe(b)}">${safe(b)}</option>`).join("");sel.value=brandFilter;}
 function renderProducts(){
@@ -174,7 +174,7 @@ function route(){
 function saveCart(){localStorage.setItem("gh-cart",JSON.stringify(cart));renderCart()}
 function cartTotal(){return cart.reduce((s,i)=>s+i.price*i.qty,0)}
 function renderCart(){
-  $("#cartCount").textContent=cart.reduce((s,i)=>s+i.qty,0);const sub=cartTotal(),del=cart.length?deliveryCharge():0;$("#cartTotal").textContent=money(sub);const cd=$("#cartDelivery");if(cd)cd.textContent=money(del);const cg=$("#cartGrand");if(cg)cg.textContent=money(sub+del);const cs=$("#checkoutSubtotal");if(cs)cs.textContent=money(sub);const cdel=$("#checkoutDelivery");if(cdel)cdel.textContent=money(del);$("#checkoutTotal").textContent=money(sub+del);const ca=$("#cartArea");if(ca)ca.value=deliveryArea;const ka=$("#checkoutArea");if(ka)ka.value=deliveryArea;
+  $("#cartCount").textContent=cart.reduce((s,i)=>s+i.qty,0);const mc=$("#mobileCartCount");if(mc)mc.textContent=$("#cartCount").textContent;const sub=cartTotal(),del=cart.length?deliveryCharge():0;$("#cartTotal").textContent=money(sub);const cd=$("#cartDelivery");if(cd)cd.textContent=money(del);const cg=$("#cartGrand");if(cg)cg.textContent=money(sub+del);const cs=$("#checkoutSubtotal");if(cs)cs.textContent=money(sub);const cdel=$("#checkoutDelivery");if(cdel)cdel.textContent=money(del);$("#checkoutTotal").textContent=money(sub+del);const ca=$("#cartArea");if(ca)ca.value=deliveryArea;const ka=$("#checkoutArea");if(ka)ka.value=deliveryArea;
   $("#cartItems").innerHTML=cart.length?cart.map(i=>`<div class="cart-line"><div><b>${safe(i.name)}${i.color?" — "+safe(i.color):""}</b><small>${money(i.price)} each</small><div class="qty-controls"><button aria-label="Decrease quantity of ${safe(i.name)}" data-qty="${safe(i.id)}" data-color="${safe(i.color||"")}" data-delta="-1">−</button><span>${i.qty}</span><button aria-label="Increase quantity of ${safe(i.name)}" data-qty="${safe(i.id)}" data-color="${safe(i.color||"")}" data-delta="1">+</button></div></div><b>${money(i.price*i.qty)}</b></div>`).join(""):`<p class="empty-state">Your cart is waiting for something good.</p>`;
 }
 function openCart(){ $("#cartDrawer").classList.add("open");$("#overlay").classList.add("show");document.body.classList.add("drawer-open");$("#cartClose").focus() }
@@ -304,3 +304,75 @@ $("#year").textContent=new Date().getFullYear();
 document.addEventListener("click",e=>{const img=e.target.closest(".pp-image img,.detail-image img");if(img)img.classList.toggle("zoomed")});renderCart();loadProducts();
 
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeCart();closeMenu()}});
+
+/* ---- Polish pass 2026-12-15: featured picks, category counts, mobile nav,
+   back-to-top, checkout hints. No catalogue/checkout logic changed. ---- */
+function renderCategoryCounts(){
+  const counts={};products.forEach(p=>{const c=normCategory(p.category);counts[c]=(counts[c]||0)+1});
+  document.querySelectorAll("[data-count-for]").forEach(el=>{
+    const c=el.dataset.countFor,n=c==="All"?products.length:(counts[c]||0);
+    el.textContent=el.classList.contains("cat-count-card")?n+" product"+(n===1?"":"s"):n;
+  });
+}
+function renderFeatured(){
+  const sec=$("#featuredSection"),grid=$("#featuredGrid");if(!sec||!grid)return;
+  const order=["Power Bank","Audio","Smart Watch","Chargers & Adapters","Cover & Protectors","Smart Band"];
+  const byCat=order.map(c=>products.filter(p=>normCategory(p.category)===c&&Number(p.stock)>0)
+    .sort((a,b)=>(productImage(a)===PLACEHOLDER)-(productImage(b)===PLACEHOLDER)));
+  const picks=[];
+  for(let i=0;picks.length<8;i++){let added=false;
+    for(const list of byCat){if(list[i]&&picks.length<8){picks.push(list[i]);added=true}}
+    if(!added)break;}
+  sec.hidden=!picks.length||isProductPage();
+  grid.innerHTML=picks.map(cardHTML).join("");
+}
+(function polishUI(){
+  const nav=document.querySelector(".mobile-nav");
+  if(nav){
+    nav.addEventListener("click",e=>{
+      const item=e.target.closest("[data-nav]");if(!item)return;
+      if(item.dataset.nav==="categories"){e.preventDefault();openMenu()}
+      else if(item.dataset.nav==="search"){e.preventDefault();window.scrollTo({top:0,behavior:"smooth"});
+        setTimeout(()=>$("#searchInput")?.focus({preventScroll:true}),350)}
+      else if(item.dataset.nav==="cart"){e.preventDefault();openCart()}
+    });
+    const here=isProductPage()?"home":(location.pathname.startsWith("/account")?"account":"home");
+    nav.querySelectorAll("[data-nav]").forEach(x=>x.classList.toggle("active",x.dataset.nav===here));
+  }
+  const top=$("#backToTop");
+  if(top){
+    const onScroll=()=>top.classList.toggle("show",window.scrollY>600);
+    window.addEventListener("scroll",onScroll,{passive:true});onScroll();
+    top.addEventListener("click",()=>window.scrollTo({top:0,
+      behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}));
+  }
+  // Hide bottom nav / back-to-top while any dialog is open (drawers use body.drawer-open).
+  const dialogs=[...document.querySelectorAll("dialog")];
+  const syncModal=()=>document.body.classList.toggle("modal-open",dialogs.some(d=>d.open));
+  dialogs.forEach(d=>new MutationObserver(syncModal).observe(d,{attributes:true,attributeFilter:["open"]}));
+  const search=$("#searchInput");
+  if(search){search.addEventListener("focus",()=>document.body.classList.add("searching"));
+    search.addEventListener("blur",()=>document.body.classList.remove("searching"));}
+  // Checkout hints: phone format + delivery-area suggestion (hint only, never forces).
+  const form=$("#checkoutForm");
+  if(form){
+    const phone=form.querySelector('[name="phone"]'),phoneHint=$("#phoneHint");
+    phone?.addEventListener("input",()=>{
+      const v=phone.value.replace(/[^0-9]/g,"");
+      if(!v){phoneHint.textContent="11-digit number starting with 01 — we will call or WhatsApp this number to confirm your order.";phoneHint.className="field-hint"}
+      else if(/^01\d{9}$/.test(v)){phoneHint.textContent="Looks good — we will call or WhatsApp this number to confirm.";phoneHint.className="field-hint ok"}
+      else{phoneHint.textContent="Please enter an 11-digit number starting with 01 (example: 01XXXXXXXXX).";phoneHint.className="field-hint warn"}
+    });
+    const address=form.querySelector('[name="address"]'),areaHint=$("#areaHint");
+    const checkArea=()=>{
+      if(!areaHint)return;const v=address.value.trim();
+      if(/dhaka|ঢাকা/i.test(v)&&deliveryArea!=="inside")
+        areaHint.textContent="Your address mentions Dhaka — Inside Dhaka (delivery ৳60) may apply. Please check the delivery area below.";
+      else if(v.length>=8&&!/dhaka|ঢাকা/i.test(v)&&deliveryArea==="inside")
+        areaHint.textContent="No Dhaka mentioned — if this address is outside Dhaka, please choose Outside Dhaka (delivery ৳100) below.";
+      else areaHint.textContent="";
+    };
+    address?.addEventListener("input",checkArea);
+    $("#checkoutArea")?.addEventListener("change",checkArea);
+  }
+})();

@@ -1,0 +1,52 @@
+{
+  "name": "Gadgethobe",
+  "short_name": "Gadgethobe",
+  "lang": "en",
+  "dir": "ltr",
+  "description": "Shop power banks, audio, smart watches and everyday tech at Gadgethobe. Cash on delivery across Bangladesh.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101c2e",
+  "theme_color": "#77C232",
+  "categories": [
+    "shopping"
+  ],
+  "icons": [
+    {
+      "src": "/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Shop gadgets",
+      "url": "/#products"
+    },
+    {
+      "name": "My account",
+      "url": "/account"
+    }
+  ]
+}

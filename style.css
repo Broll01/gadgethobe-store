@@ -261,3 +261,37 @@ img{max-width:100%}
 .toast{z-index:120!important}
 body.drawer-open{overflow:hidden}
 body.drawer-open .wa-float{display:none}
+
+/* ---- Polish pass 2026-12-15 ---- */
+.cat-count{display:inline-block;min-width:20px;text-align:center;background:#eef7e2;color:#3f7014;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:800;margin-left:5px;vertical-align:1px}
+.category-bar button.active .cat-count{background:rgba(255,255,255,.25);color:#fff}
+.cat-count-card{display:block;margin:7px 0 0;background:none;color:#4c8a1c;padding:0;text-align:left;font-size:11px}
+.category-card.coming-soon{opacity:.55;cursor:default}
+.category-card.coming-soon:hover{transform:none;border-color:var(--line);background:#fff}
+.coming-soon-tag{color:#8a94a6!important;font-weight:800;letter-spacing:.4px;text-transform:uppercase;font-size:10px}
+.photo-soon{position:absolute;left:10px;bottom:10px;z-index:2;background:rgba(16,28,46,.72);color:#fff;font-size:10px;font-weight:700;padding:4px 9px;border-radius:999px;pointer-events:none}
+.field-hint{display:block;font-size:11px;font-weight:500;color:var(--muted);margin-top:6px;line-height:1.45}
+.field-hint.warn{color:#b42318}
+.field-hint.ok{color:#3f7014}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid #77c232;outline-offset:2px}
+@media(hover:hover){.product-card:hover{transform:translateY(-5px);box-shadow:0 18px 38px rgba(16,28,46,.14)}}
+.product-card:focus-within{box-shadow:0 14px 32px rgba(16,28,46,.12)}
+.featured-section{background:linear-gradient(180deg,#f2f8ea,transparent)}
+.back-to-top{position:fixed;right:16px;bottom:84px;z-index:65;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#101c2e;color:#fff;font-size:19px;font-weight:800;cursor:pointer;box-shadow:0 12px 28px rgba(16,28,46,.28);opacity:0;pointer-events:none;transform:translateY(8px);transition:opacity .25s,transform .25s}
+.back-to-top.show{opacity:1;pointer-events:auto;transform:none}
+.mobile-nav{display:none}
+body.drawer-open .back-to-top,body.modal-open .back-to-top{display:none}
+@media(max-width:760px){
+  body{padding-bottom:calc(62px + env(safe-area-inset-bottom))}
+  .mobile-nav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:70;background:rgba(255,255,255,.98);border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(16,28,46,.08);padding-bottom:env(safe-area-inset-bottom)}
+  .mobile-nav-item{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:8px 2px 7px;background:none;border:0;color:#55606f;font:inherit;font-size:10px;font-weight:700;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .mobile-nav-item svg{width:21px;height:21px}
+  .mobile-nav-item.active{color:#3f7014}
+  .mobile-cart-count{position:absolute;top:3px;right:calc(50% - 19px);min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#77c232;color:#101c2e;font-size:10px;font-weight:800;display:grid;place-items:center}
+  .wa-float{bottom:calc(74px + env(safe-area-inset-bottom));right:12px}
+  .back-to-top{right:12px;bottom:calc(132px + env(safe-area-inset-bottom))}
+  .sticky-buy{bottom:calc(72px + env(safe-area-inset-bottom))}
+  body.drawer-open .mobile-nav,body.modal-open .mobile-nav,body.searching .mobile-nav{display:none}
+  body:has(dialog[open]) .mobile-nav{display:none}
+}
+@media (prefers-reduced-motion: reduce){.back-to-top{transition:none}}
