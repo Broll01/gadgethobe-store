@@ -254,3 +254,10 @@ img{max-width:100%}
  .category-bar{position:sticky;top:0;z-index:4}
  .search-suggest{left:-4px;right:-4px;z-index:100}
 }
+
+/* drawer above header/search (2026-12-15) */
+.overlay{z-index:80!important}
+.cart-drawer,.category-drawer{z-index:90!important}
+.toast{z-index:120!important}
+body.drawer-open{overflow:hidden}
+body.drawer-open .wa-float{display:none}

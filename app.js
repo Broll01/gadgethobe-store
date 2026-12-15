@@ -177,8 +177,8 @@ function renderCart(){
   $("#cartCount").textContent=cart.reduce((s,i)=>s+i.qty,0);const sub=cartTotal(),del=cart.length?deliveryCharge():0;$("#cartTotal").textContent=money(sub);const cd=$("#cartDelivery");if(cd)cd.textContent=money(del);const cg=$("#cartGrand");if(cg)cg.textContent=money(sub+del);const cs=$("#checkoutSubtotal");if(cs)cs.textContent=money(sub);const cdel=$("#checkoutDelivery");if(cdel)cdel.textContent=money(del);$("#checkoutTotal").textContent=money(sub+del);const ca=$("#cartArea");if(ca)ca.value=deliveryArea;const ka=$("#checkoutArea");if(ka)ka.value=deliveryArea;
   $("#cartItems").innerHTML=cart.length?cart.map(i=>`<div class="cart-line"><div><b>${safe(i.name)}${i.color?" — "+safe(i.color):""}</b><small>${money(i.price)} each</small><div class="qty-controls"><button aria-label="Decrease quantity of ${safe(i.name)}" data-qty="${safe(i.id)}" data-color="${safe(i.color||"")}" data-delta="-1">−</button><span>${i.qty}</span><button aria-label="Increase quantity of ${safe(i.name)}" data-qty="${safe(i.id)}" data-color="${safe(i.color||"")}" data-delta="1">+</button></div></div><b>${money(i.price*i.qty)}</b></div>`).join(""):`<p class="empty-state">Your cart is waiting for something good.</p>`;
 }
-function openCart(){ $("#cartDrawer").classList.add("open");$("#overlay").classList.add("show");$("#cartClose").focus() }
-function closeCart(){ $("#cartDrawer").classList.remove("open");$("#overlay").classList.remove("show") }
+function openCart(){ $("#cartDrawer").classList.add("open");$("#overlay").classList.add("show");document.body.classList.add("drawer-open");$("#cartClose").focus() }
+function closeCart(){ $("#cartDrawer").classList.remove("open");if(!$("#categoryDrawer")?.classList.contains("open")){$("#overlay").classList.remove("show");document.body.classList.remove("drawer-open")}}
 function addToCart(id,color,qty=1){const p=products.find(x=>String(x.id)===String(id));if(!p||Number(p.stock)<=0)return;const c=color||((p.colors&&p.colors[0])||"");const found=cart.find(x=>String(x.id)===String(p.id)&&(x.color||"")===c);if(found)found.qty+=qty;else cart.push({id:p.id,name:p.name,color:c,price:Number(p.price),qty});saveCart();toast("Added to your cart")}
 document.addEventListener("click",e=>{const w=e.target.closest("[data-wish]");if(w){e.stopPropagation();const id=String(w.dataset.wish);if(wishlist.includes(id)){wishlist=wishlist.filter(x=>x!==id);toast("Removed from wishlist")}else{wishlist.push(id);toast("Saved to wishlist")}localStorage.setItem("gh-wishlist",JSON.stringify(wishlist));renderProducts();renderSaved();return}const qv=e.target.closest("[data-quick]");if(qv){e.stopPropagation();openDetail(qv.dataset.quick);return}const b=e.target.closest("[data-add]");if(b){addToCart(b.dataset.add);if(isProductPage())openCart();return}const card=e.target.closest("[data-detail]");if(card&&card.dataset.slug)location.href="/product/"+card.dataset.slug;});
 document.addEventListener("keydown",e=>{if(e.key!=="Enter")return;const card=e.target.closest?.("[data-detail]");if(card&&card.dataset.slug)location.href="/product/"+card.dataset.slug;});
@@ -195,8 +195,8 @@ $("#categoryGrid").addEventListener("click",pickCategory);
 $("#categoryBar")?.addEventListener("click",pickCategory);
 $("#brandSelect")?.addEventListener("change",e=>{brandFilter=e.target.value;renderProducts()});
 $("#categoryNav").addEventListener("click",pickCategory);
-function openMenu(){$("#categoryDrawer").classList.add("open");$("#overlay").classList.add("show")}
-function closeMenu(){$("#categoryDrawer").classList.remove("open");if(!$("#cartDrawer").classList.contains("open"))$("#overlay").classList.remove("show")}
+function openMenu(){$("#categoryDrawer").classList.add("open");$("#overlay").classList.add("show");document.body.classList.add("drawer-open")}
+function closeMenu(){$("#categoryDrawer").classList.remove("open");if(!$("#cartDrawer").classList.contains("open")){$("#overlay").classList.remove("show");document.body.classList.remove("drawer-open")}}
 $("#menuOpen").onclick=openMenu;$("#menuClose").onclick=closeMenu;
 $("#sortSelect").addEventListener("change",e=>{sortMode=e.target.value;renderProducts()});
 $("#inStockOnly").addEventListener("change",e=>{inStockOnly=e.target.checked;renderProducts()});
@@ -252,19 +252,20 @@ document.addEventListener("click",e=>{if(!e.target.closest(".search"))closeSugge
 })();
 $("#cartArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutOpen").onclick=()=>{if(!cart.length){toast("Your cart is empty");return}closeCart();renderCart();$("#checkoutDialog").showModal()};
 $("#checkoutClose").onclick=()=>$("#checkoutDialog").close();
+let checkoutBusy=false;
 $("#checkoutForm").addEventListener("submit",async e=>{
-  e.preventDefault();const btn=$("#placeOrderButton"),msg=$("#checkoutMessage");msg.textContent="";
+  e.preventDefault();if(checkoutBusy)return;const formEl=e.currentTarget;const btn=$("#placeOrderButton"),msg=$("#checkoutMessage");msg.textContent="";msg.style.color="";
   const fail=t=>{msg.textContent=t+" If the problem continues, WhatsApp 01948-807716 and we will help you place your order."};
   if(!cart.length){msg.textContent="Your cart is empty.";return}
   reconcileCart();renderCart();
-  const form=new FormData(e.currentTarget);
+  const form=new FormData(formEl);
   const name=String(form.get("customer_name")||"").trim(),phone=String(form.get("phone")||"").trim(),addressRaw=String(form.get("address")||"").trim(),email=String(form.get("email")||"").trim();setArea(form.get("delivery_area")||deliveryArea);const address=addressRaw;
   if(name.length<2){fail("Please enter your full name.");return}
   if(!/^01\d{9}$/.test(phone)){fail("Please enter a valid Bangladesh phone number (01XXXXXXXXX).");return}
   if(addressRaw.length<8){fail("Please enter your full delivery address.");return}
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){fail("Please check your email address.");return}
   if(!supabase){fail("Ordering is temporarily unavailable.");return}
-  btn.disabled=true;btn.textContent="Submitting...";
+  checkoutBusy=true;btn.disabled=true;btn.textContent="Submitting...";
   try{
     if(cart.some(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-"))){
       const names=[...new Set(cart.filter(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-")).map(i=>i.name))];
@@ -284,11 +285,15 @@ $("#checkoutForm").addEventListener("submit",async e=>{
     if(error)throw error;
     const row=Array.isArray(data)?data[0]:data;
     if(!row?.order_number)throw new Error("Order could not be confirmed.");
-    localStorage.setItem("gh-profile",JSON.stringify({name,phone,address:addressRaw,email}));cart=[];saveCart();e.currentTarget.reset();
-    msg.textContent=`Order received! Reference: ${row.order_number}. Subtotal ${money(row.subtotal)} + delivery ${money(row.delivery_charge)} (${areaLabel()}) = Total ${money(row.total)} — Cash on Delivery. We will call/WhatsApp ${phone} to confirm. Track it anytime at gadgethobe.com/account with your order number + phone.`;
-    toast(`Order received! Reference: ${row.order_number}`);
+    const conf={order_number:row.order_number,subtotal:Number(row.subtotal),delivery_charge:Number(row.delivery_charge),total:Number(row.total)};
+    localStorage.setItem("gh-profile",JSON.stringify({name,phone,address:addressRaw,email}));
+    msg.style.color="#2e6b12";msg.textContent=`Order received! Reference: ${conf.order_number}. Subtotal ${money(conf.subtotal)} + delivery ${money(conf.delivery_charge)} (${areaLabel()}) = Total ${money(conf.total)} — Cash on Delivery. We will call/WhatsApp ${phone} to confirm. Track it anytime at gadgethobe.com/account with your order number + phone.`;
+    cart=[];saveCart();
+    const ct=$("#checkoutTotal");if(ct)ct.textContent=money(conf.total);const cs3=$("#checkoutSubtotal");if(cs3)cs3.textContent=money(conf.subtotal);const cd3=$("#checkoutDelivery");if(cd3)cd3.textContent=money(conf.delivery_charge);
+    try{formEl?.reset()}catch(_){}
+    toast(`Order received! Reference: ${conf.order_number}`);
   }catch(err){console.warn("Checkout:",err);fail(err?.message?`Could not submit your order: ${err.message}`:"Could not submit your order. Please try again.")}
-  finally{btn.disabled=false;btn.textContent="Place order →"}
+  finally{checkoutBusy=false;btn.disabled=false;btn.textContent="Place order →"}
 });
 $("#year").textContent=new Date().getFullYear();
 (function initQuery(){const q=new URLSearchParams(location.search);if(q.get("q"))$("#searchInput").value=q.get("q");if(q.get("category"))category=q.get("category");document.querySelectorAll("[data-category]").forEach(x=>x.classList.toggle("active",x.dataset.category===category));})();
