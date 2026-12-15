@@ -28,7 +28,9 @@ const SUB_STATUSES = ["", "Customer Confirmation", "Delivery Issue", "Duplicate 
   "Network Issue", "No Answer", "Price Issue", "Stock Out", "Test Order"];
 
 const BASE_COLS = "id,order_number,customer_name,phone,address,email,items,subtotal,delivery_area,delivery_charge,total,payment_method,payment_status,status,created_at";
-const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code";
+const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code,courier,pickup_date,shipping_total,shipping_paid,discount,extra_charge,coupon,total_paid,city,division,district,area";
+const PRODUCT_SOURCES = ["Not found","In stock","Pre Order","DJ"];
+const PRODUCT_STATUSES = ["Ready","Not Ready","In Stock","Out of Stock"];
 
 let user = null;
 let erpColsOk = true;          // false if migration not run yet
@@ -38,6 +40,10 @@ let page = 1, pageSize = 25;
 let selected = new Set();
 let currentOrder = null;
 let counts = {};
+let staffNames = [];
+let extraFilter = null; // "pre" | "failed" | null
+let editItems = [];
+let editOrderId = null; // null = add new
 
 const fmtDate = iso => {
   const d = new Date(iso);
@@ -51,7 +57,8 @@ const itemsOf = o => Array.isArray(o.items) ? o.items : [];
 const itemName = x => x.product_name || x.name || "Item";
 const itemQty  = x => Number(x.quantity ?? x.qty ?? 1) || 1;
 const itemPrice = x => Number(x.price ?? x.unit_price ?? 0) || 0;
-const isPaid = o => String(o.payment_status || "").toLowerCase() === "paid";
+const totalPaidOf = o => Number(o.total_paid ?? (String(o.payment_status||"").toLowerCase()==="paid" ? o.total : 0)) || 0;
+const isPaid = o => String(o.payment_status || "").toLowerCase() === "paid" || totalPaidOf(o) >= Number(o.total||0) && Number(o.total||0) > 0;
 const payLabel = o => {
   const m = String(o.payment_method || "cod").toLowerCase();
   const name = m === "cod" ? "Cash on Delivery" : m === "bkash" ? "bKash" : m === "card" ? "Card" : (o.payment_method || "—");
@@ -180,6 +187,7 @@ async function loadStaff() {
     .select("assigned_to").not("assigned_to", "is", null).limit(1000);
   if (error) return;
   const names = [...new Set((data || []).map(r => (r.assigned_to || "").trim()).filter(Boolean))].sort();
+  staffNames = names;
   const sel = $("#fStaff"), cur = sel.value;
   sel.innerHTML = '<option value="">Select Staff</option>' +
     names.map(n => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
@@ -198,7 +206,9 @@ function applyFilters(q) {
   const from = $("#fFrom").value, to = $("#fTo").value;
   const status = statusFilterValue();
 
-  if (status !== "all") q = q.eq("status", status);
+  if (extraFilter === "failed") q = q.eq("status", "cancelled");
+  else if (extraFilter === "pre" && erpColsOk) q = q.or("sub_status.ilike.%Pre Order%,status.eq.pending");
+  else if (status !== "all") q = q.eq("status", status);
   if (orderId) q = q.ilike("order_number", `%${orderId}%`);
   if (contact) q = q.ilike("phone", `%${contact}%`);
   if (info) q = q.or(`customer_name.ilike.%${info}%,email.ilike.%${info}%`);
@@ -246,7 +256,7 @@ async function loadOrders() {
   );
 
   let { data, count, error } = await run(erpColsOk ? ERP_COLS : BASE_COLS);
-  if (error && erpColsOk && /sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|column/i.test(error.message)) {
+  if (error && erpColsOk && /sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|column/i.test(error.message)) {
     erpColsOk = false;
     $("#schemaBanner").classList.add("show");
     ({ data, count, error } = await run(BASE_COLS));
@@ -290,23 +300,41 @@ function renderRows() {
     return `<tr data-row="${o.id}" class="${selected.has(o.id) ? "selected" : ""}">
       <td><input type="checkbox" class="row-check" data-check="${o.id}" ${selected.has(o.id) ? "checked" : ""}
         aria-label="Select order ${esc(o.order_number)}"></td>
-      <td><a href="#" class="order-link" data-open="${o.id}">${esc(o.order_number)}</a></td>
+      <td><a href="#" class="order-link" data-open="${o.id}">${esc(o.order_number)}</a>
+          ${o.order_source ? `<br><span class="src-tag">${esc(o.order_source)}</span>` : ""}</td>
       <td><span class="stack">${esc(d.date)}</span><span class="small">${esc(d.time)}</span></td>
       <td><span class="stack cust-name">${esc(o.customer_name || "—")}</span>
           <span class="stack small">${esc(o.phone || "")}</span>
           ${o.email ? `<span class="stack small">${esc(o.email)}</span>` : ""}</td>
       <td><span class="small" style="color:var(--ink)">${esc(o.address || "—")}</span>
-          <span class="stack small">${esc(areaLabel(o))}</span></td>
+          <span class="stack small">${esc(o.city || areaLabel(o))}</span>
+          ${o.courier ? `<span class="courier-tag">🚚 ${esc(o.courier)}</span>` : ""}</td>
       <td>${products}</td>
       <td><span class="bill">${money(o.total)}</span><br>
-          <span class="pay-pill ${isPaid(o) ? "paid" : "unpaid"}">${esc(payLabel(o))} · ${isPaid(o) ? "Paid" : "Unpaid"}</span></td>
-      <td><span class="stack" style="font-weight:600">${esc(o.assigned_to || "—")}</span>${statusTag(o)}</td>
+          <span class="pay-pill ${isPaid(o) ? "paid" : "unpaid"}">${esc(payLabel(o))} · ${isPaid(o) ? "Paid" : "Unpaid"}</span>
+          <div class="bill-lines">Product <b>${money(o.subtotal ?? (Number(o.total||0)-Number(o.delivery_charge||0)))}</b><br>
+          Shipping <b>${money(o.shipping_total ?? o.delivery_charge)}</b><br>Total <b>${money(o.total)}</b></div></td>
+      <td><select class="assign-select" data-assign="${o.id}" aria-label="Assign staff">
+            <option value="">Assign…</option>
+            ${[...new Set([...staffNames, o.assigned_to].filter(Boolean))].map(n=>`<option ${n===o.assigned_to?"selected":""}>${esc(n)}</option>`).join("")}
+            <option value="__new__">+ New name…</option>
+          </select>${statusTag(o)}</td>
       <td><button type="button" class="details-btn" data-open="${o.id}">Details</button></td>
     </tr>`;
   }).join("");
 
   tbody.querySelectorAll("[data-open]").forEach(el =>
     el.addEventListener("click", e => { e.preventDefault(); openDetail(el.dataset.open); }));
+  tbody.querySelectorAll("[data-assign]").forEach(sel =>
+    sel.addEventListener("change", async () => {
+      let name = sel.value;
+      if (name === "__new__") { name = (prompt("Staff name:") || "").trim(); if (!name) { renderRows(); return; } }
+      const o = orders.find(x => x.id === sel.dataset.assign);
+      const ok = await updateOrder(sel.dataset.assign, { status: o.status, assigned_to: name || null, note: name ? `Assigned to ${name}` : "Unassigned" });
+      if (ok) { o.assigned_to = name || null; if (name && !staffNames.includes(name)) staffNames.push(name); toast(name ? `Assigned to ${name}.` : "Assignment cleared."); loadStaff(); }
+      else toast("Assignment failed.", true);
+      renderRows();
+    }));
   tbody.querySelectorAll("[data-check]").forEach(cb =>
     cb.addEventListener("change", () => {
       cb.checked ? selected.add(cb.dataset.check) : selected.delete(cb.dataset.check);
@@ -347,6 +375,7 @@ function fillStatusSelects() {
   $("#bulkStatus").innerHTML = statusOpts;
   $("#bulkSubStatus").innerHTML = subOpts;
   $("#dStatus").innerHTML = statusOpts;
+  $("#eStatus").innerHTML = statusOpts;
   $("#dSubStatus").innerHTML = subOpts;
 }
 function updateBulkBar() {
@@ -399,7 +428,7 @@ async function updateOrder(id, { status, sub_status, note, assigned_to }) {
   }
   const { error } = await db.from("orders").update(patch).eq("id", id);
   if (error) {
-    if (/sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|column/i.test(error.message)) {
+    if (/sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|column/i.test(error.message)) {
       erpColsOk = false;
       $("#schemaBanner").classList.add("show");
       const retry = await db.from("orders").update({ status }).eq("id", id);
@@ -429,14 +458,18 @@ async function openDetail(id) {
   if (!order) { toast("Order not found.", true); return; }
   currentOrder = order;
   renderDetail(order);
-  $("#listView").classList.add("hidden");
-  $("#detailView").classList.remove("hidden");
+  showView("detail");
   window.scrollTo({ top: 0, behavior: "smooth" });
   loadTimeline(order.id);
 }
+function showView(name) {
+  $("#listView").classList.toggle("hidden", name !== "list");
+  $("#detailView").classList.toggle("hidden", name !== "detail");
+  $("#editView").classList.toggle("hidden", name !== "edit");
+  sidebar.classList.remove("open"); scrim.classList.remove("show");
+}
 function backToList() {
-  $("#detailView").classList.add("hidden");
-  $("#listView").classList.remove("hidden");
+  showView("list");
   currentOrder = null;
   loadCounts();
   loadOrders();
@@ -451,8 +484,8 @@ function infoItem(icon, k, v) {
 
 function renderDetail(o) {
   $("#detailTitle").textContent = `Order ${o.order_number}`;
-  const paid = isPaid(o) ? Number(o.total || 0) : 0;
-  const due = Number(o.total || 0) - paid;
+  const paid = totalPaidOf(o);
+  const due = Math.max(0, Number(o.total || 0) - paid);
 
   $("#summaryStrip").innerHTML = [
     ["Order ID", esc(o.order_number)],
@@ -462,17 +495,39 @@ function renderDetail(o) {
   ].map(([k, v]) => `<div class="cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
 
   const items = itemsOf(o);
-  $("#itemRows").innerHTML = items.length ? items.map(x => {
+  const opt = (list, cur) => list.map(v => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
+  $("#itemRows").innerHTML = items.length ? items.map((x, i) => {
     const qty = itemQty(x), price = itemPrice(x);
-    return `<tr><td><b>${esc(itemName(x))}</b>${x.color ? `<span class="small" style="display:block">Color: ${esc(x.color)}</span>` : ""}</td>
+    return `<tr><td><b>${esc(itemName(x))}</b>${x.color ? `<span class="small" style="display:block">Color: ${esc(x.color)}</span>` : ""}
+        <div class="item-ctrl">
+          <select data-item-source="${i}" aria-label="Product Source">${opt(PRODUCT_SOURCES, x.product_source || "In stock")}</select>
+          <select data-item-status="${i}" aria-label="Product Status">${opt(PRODUCT_STATUSES, x.product_status || "Not Ready")}</select>
+        </div></td>
+      <td><div class="item-ctrl" style="margin:0"><input data-item-code="${i}" value="${esc(x.product_code || x.code || "")}" placeholder="Product Code"></div></td>
       <td class="num">${money(price)}</td><td class="num">${qty}</td><td class="num"><b>${money(price * qty)}</b></td></tr>`;
-  }).join("") : `<tr><td colspan="4" style="color:var(--muted)">No items recorded.</td></tr>`;
+  }).join("") : `<tr><td colspan="5" style="color:var(--muted)">No items recorded.</td></tr>`;
+  const saveItems = async () => {
+    const { error } = await db.from("orders").update({ items: currentOrder.items }).eq("id", currentOrder.id);
+    toast(error ? "Item update failed." : "Item updated.", !!error);
+  };
+  $("#itemRows").querySelectorAll("[data-item-code]").forEach(inp =>
+    inp.addEventListener("change", () => { currentOrder.items[Number(inp.dataset.itemCode)].product_code = inp.value.trim(); saveItems(); }));
+  $("#itemRows").querySelectorAll("[data-item-source]").forEach(sel =>
+    sel.addEventListener("change", () => { currentOrder.items[Number(sel.dataset.itemSource)].product_source = sel.value; saveItems(); }));
+  $("#itemRows").querySelectorAll("[data-item-status]").forEach(sel =>
+    sel.addEventListener("change", () => { currentOrder.items[Number(sel.dataset.itemStatus)].product_status = sel.value; saveItems(); }));
 
   const subtotal = o.subtotal ?? (Number(o.total || 0) - Number(o.delivery_charge || 0));
+  const mins = Math.max(0, Math.floor((Date.now() - new Date(o.created_at).getTime()) / 60000));
+  const procTime = `${Math.floor(mins / 60)}h ${mins % 60}min`;
   $("#totalsBlock").innerHTML = `
     <div class="row"><span>Subtotal</span><span>${money(subtotal)}</span></div>
-    <div class="row"><span>Delivery charge (${esc(areaLabel(o))})</span><span>${money(o.delivery_charge)}</span></div>
+    <div class="row"><span>Coupon</span><span>${esc(o.coupon || "—")}</span></div>
+    <div class="row"><span>Discount</span><span>− ${money(o.discount)}</span></div>
+    <div class="row"><span>Extra Charge</span><span>${money(o.extra_charge)}</span></div>
+    <div class="row"><span>Courier charge</span><span>${money(o.shipping_total ?? o.delivery_charge)}</span></div>
     <div class="row grand"><span>Total</span><span>${money(o.total)}</span></div>
+    <div class="row"><span>Processing Time</span><span>${procTime}</span></div>
     <div class="row"><span>Total Paid</span><span class="paid">${money(paid)}</span></div>
     <div class="row"><span>Total Due</span><span class="due">${money(due)}</span></div>`;
 
@@ -508,6 +563,19 @@ function renderDetail(o) {
   $("#dNotes").value = "";
   $("#updateMessage").textContent = "";
   $("#miniHistory").innerHTML = "";
+  $("#dSupervised").value = localStorage.getItem("gh-supervised-" + o.id) || "";
+  $("#dCourier").value = o.courier || "";
+  $("#dPickupDate").value = (o.pickup_date || "").slice(0, 10);
+  $("#dShippingTotal").value = o.shipping_total ?? "";
+  $("#dShippingPaid").value = o.shipping_paid ?? "";
+  $("#courierStatus").innerHTML = o.courier ? [
+    ["Courier", o.courier],
+    ["Pickup Date", o.pickup_date ? fmtDate(o.pickup_date).date : "—"],
+    ["Shipping Total", money(o.shipping_total)],
+    ["Shipping Paid", money(o.shipping_paid)],
+    ["Shipping Due", money(Math.max(0, Number(o.shipping_total||0) - Number(o.shipping_paid||0)))],
+  ].map(([k, v]) => `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join("")
+  : `<div class="empty" style="padding:28px"><div class="art">📭</div><p style="margin:0">No data</p></div>`;
 }
 
 async function loadTimeline(orderId) {
@@ -578,6 +646,386 @@ $("#updateBtn").onclick = async () => {
   renderDetail(currentOrder);
   loadTimeline(currentOrder.id);
   toast(`Order ${currentOrder.order_number} updated to ${STATUS_LABEL[status]}.`);
+};
+
+/* ---------------- Sidebar nav ---------------- */
+$("#orderNavToggle").onclick = () => {
+  const g = $("#orderNavGroup");
+  g.classList.toggle("closed");
+  $("#orderNavToggle").setAttribute("aria-expanded", String(!g.classList.contains("closed")));
+};
+document.querySelectorAll("[data-nav]").forEach(a =>
+  a.addEventListener("click", e => {
+    e.preventDefault();
+    document.querySelectorAll("[data-nav]").forEach(x => x.classList.toggle("active", x === a));
+    const nav = a.dataset.nav;
+    if (nav === "add") { openEdit(null); return; }
+    extraFilter = nav === "pre" ? "pre" : nav === "failed" ? "failed" : null;
+    const radioVal = nav === "failed" ? "cancelled" : "all";
+    const r = document.querySelector(`input[name="statusFilter"][value="${radioVal}"]`);
+    if (r) r.checked = true;
+    page = 1;
+    showView("list");
+    loadOrders();
+  }));
+
+/* ---------------- Courier update ---------------- */
+$("#courierUpdateBtn").onclick = async () => {
+  if (!currentOrder) return;
+  const patch = {
+    courier: $("#dCourier").value || null,
+    pickup_date: $("#dPickupDate").value || null,
+    shipping_total: Number($("#dShippingTotal").value) || 0,
+    shipping_paid: Number($("#dShippingPaid").value) || 0,
+  };
+  const btn = $("#courierUpdateBtn");
+  btn.disabled = true;
+  const { error } = await db.from("orders").update(patch).eq("id", currentOrder.id);
+  btn.disabled = false;
+  if (error) { toast("Courier update failed: " + error.message, true); return; }
+  Object.assign(currentOrder, patch);
+  await db.from("order_history").insert({
+    order_id: currentOrder.id, status: currentOrder.status,
+    note: `Courier updated: ${patch.courier || "—"}, shipping ${money(patch.shipping_total)}, paid ${money(patch.shipping_paid)}`,
+    changed_by: user.email,
+  });
+  renderDetail(currentOrder);
+  loadTimeline(currentOrder.id);
+  toast("Courier charges updated.");
+};
+$("#dSupervised").addEventListener("change", e => {
+  if (currentOrder) localStorage.setItem("gh-supervised-" + currentOrder.id, e.target.value.trim());
+});
+
+/* ---------------- Make payment ---------------- */
+$("#makePaymentBtn").onclick = () => {
+  if (!currentOrder) return;
+  const due = Math.max(0, Number(currentOrder.total || 0) - totalPaidOf(currentOrder));
+  $("#payTotalLine").textContent =
+    `Order ${currentOrder.order_number} · Total Amount ${money(currentOrder.total)} · Paid ${money(totalPaidOf(currentOrder))} · Due ${money(due)}`;
+  $("#payAmount").value = due || "";
+  $("#payCharge").value = 0;
+  $("#payType").value = "";
+  $("#payRef").value = "";
+  $("#payNote").value = "";
+  $("#payDate").value = new Date().toISOString().slice(0, 10);
+  $("#paymentBack").classList.add("show");
+};
+$("#payClose").onclick = () => $("#paymentBack").classList.remove("show");
+$("#paymentBack").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove("show"); });
+
+$("#paymentForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!currentOrder) return;
+  const amount = Number($("#payAmount").value) || 0;
+  const charge = Number($("#payCharge").value) || 0;
+  const type = $("#payType").value;
+  const ref = $("#payRef").value.trim();
+  const note = $("#payNote").value.trim();
+  const date = $("#payDate").value || null;
+  if (!amount || !type || !ref || !note) { toast("Fill all required payment fields.", true); return; }
+
+  const btn = $("#payFinalize");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Processing…';
+
+  const { error: pErr } = await db.from("order_payments").insert({
+    order_id: currentOrder.id, amount, charge, payment_type: type,
+    reference: ref, note, payment_date: date, created_by: user.email,
+  });
+  if (pErr) {
+    btn.disabled = false; btn.textContent = "Finalize Payment";
+    toast("Payment failed: " + pErr.message, true);
+    return;
+  }
+  const newPaid = totalPaidOf(currentOrder) + amount;
+  const patch = {
+    total_paid: newPaid,
+    payment_status: newPaid >= Number(currentOrder.total || 0) ? "paid" : "pending",
+  };
+  const { error: oErr } = await db.from("orders").update(patch).eq("id", currentOrder.id);
+  btn.disabled = false; btn.textContent = "Finalize Payment";
+  if (oErr) { toast("Payment saved but order total update failed: " + oErr.message, true); return; }
+  Object.assign(currentOrder, patch);
+  await db.from("order_history").insert({
+    order_id: currentOrder.id, status: currentOrder.status,
+    note: `Payment received: ${money(amount)} via ${type} (${ref})`,
+    changed_by: user.email,
+  });
+  $("#paymentBack").classList.remove("show");
+  renderDetail(currentOrder);
+  loadTimeline(currentOrder.id);
+  toast(`Payment of ${money(amount)} recorded.`);
+});
+
+/* ---------------- View Order ---------------- */
+$("#viewOrderBtn").onclick = () => {
+  const o = currentOrder;
+  if (!o) return;
+  const items = itemsOf(o);
+  $("#viewTitle").textContent = `Order ${o.order_number}`;
+  $("#viewSummary").innerHTML = `
+    <div class="kv"><span class="k">Customer</span><span class="v">${esc(o.customer_name || "—")} · ${esc(o.phone || "")}</span></div>
+    <div class="kv"><span class="k">Email</span><span class="v">${esc(o.email || "—")}</span></div>
+    <div class="kv"><span class="k">Address</span><span class="v">${esc(o.address || "—")}</span></div>
+    <div class="kv"><span class="k">Status</span><span class="v">${esc(STATUS_LABEL[o.status] || o.status)}${o.sub_status ? " · " + esc(o.sub_status) : ""}</span></div>
+    <div class="kv"><span class="k">Assigned to</span><span class="v">${esc(o.assigned_to || "—")}</span></div>
+    <div class="kv"><span class="k">Courier</span><span class="v">${esc(o.courier || "—")}</span></div>
+    <div class="kv"><span class="k">Ordered at</span><span class="v">${esc(fmtDate(o.created_at).full)}</span></div>
+    <table><thead><tr><th>Product</th><th>Code</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
+    <tbody>${items.map(x => `<tr><td>${esc(itemName(x))}</td><td>${esc(x.product_code || x.code || "—")}</td>
+      <td>${money(itemPrice(x))}</td><td>${itemQty(x)}</td><td>${money(itemPrice(x) * itemQty(x))}</td></tr>`).join("")}</tbody></table>
+    <div class="kv"><span class="k">Subtotal</span><span class="v">${money(o.subtotal)}</span></div>
+    <div class="kv"><span class="k">Discount</span><span class="v">− ${money(o.discount)}</span></div>
+    <div class="kv"><span class="k">Extra Charge</span><span class="v">${money(o.extra_charge)}</span></div>
+    <div class="kv"><span class="k">Courier charge</span><span class="v">${money(o.shipping_total ?? o.delivery_charge)}</span></div>
+    <div class="kv"><span class="k">Total</span><span class="v">${money(o.total)}</span></div>
+    <div class="kv"><span class="k">Total Paid</span><span class="v">${money(totalPaidOf(o))}</span></div>
+    <div class="kv"><span class="k">Total Due</span><span class="v">${money(Math.max(0, Number(o.total||0) - totalPaidOf(o)))}</span></div>
+    ${o.order_notes ? `<div class="kv"><span class="k">Note</span><span class="v">${esc(o.order_notes)}</span></div>` : ""}`;
+  $("#viewBack").classList.add("show");
+};
+$("#viewClose").onclick = () => $("#viewBack").classList.remove("show");
+$("#viewBack").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove("show"); });
+$("#viewPrint").onclick = () => window.print();
+
+/* ---------------- Edit / Add Order ---------------- */
+function editTotalsCalc() {
+  const subtotal = editItems.reduce((sum, x) => sum + itemPrice(x) * itemQty(x), 0);
+  const discountRaw = Number($("#eDiscount").value) || 0;
+  const discount = $("#eDiscountType").value === "Percent" ? Math.round(subtotal * discountRaw / 100) : discountRaw;
+  const extra = Number($("#eExtra").value) || 0;
+  const courierCharge = Number($("#eCourierCharge").value) || 0;
+  const total = Math.max(0, subtotal - discount + extra + courierCharge);
+  return { subtotal, discount, extra, courierCharge, total };
+}
+function renderEditItems() {
+  const opt = (list, cur) => list.map(v => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
+  $("#editItemRows").innerHTML = editItems.length ? editItems.map((x, i) => `
+    <tr><td><b>${esc(itemName(x))}</b>
+        <div class="item-ctrl">
+          <input data-e-code="${i}" value="${esc(x.product_code || x.code || "")}" placeholder="Product Code">
+          <select data-e-source="${i}" aria-label="Product Source">${opt(PRODUCT_SOURCES, x.product_source || "In stock")}</select>
+          <select data-e-pstatus="${i}" aria-label="Product Status">${opt(PRODUCT_STATUSES, x.product_status || "Not Ready")}</select>
+        </div></td>
+      <td class="num"><input class="price-input" data-e-price="${i}" type="number" min="0" value="${itemPrice(x)}"></td>
+      <td><span class="qty-stepper">
+        <button type="button" data-e-dec="${i}">−</button>
+        <input data-e-qty="${i}" type="number" min="1" value="${itemQty(x)}">
+        <button type="button" data-e-inc="${i}">+</button></span></td>
+      <td class="num"><b>${money(itemPrice(x) * itemQty(x))}</b></td>
+      <td><button type="button" class="icon-btn" data-e-del="${i}" aria-label="Remove item">✕</button></td></tr>`).join("")
+    : `<tr><td colspan="5" style="color:var(--muted)">No products added yet. Search above to add.</td></tr>`;
+
+  const t = editTotalsCalc();
+  $("#eTotal").value = t.total;
+  $("#editTotals").innerHTML = `
+    <div class="row"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
+    <div class="row"><span>Discount</span><span>− ${money(t.discount)}</span></div>
+    <div class="row"><span>Extra Charge</span><span>${money(t.extra)}</span></div>
+    <div class="row"><span>Courier Charge</span><span>${money(t.courierCharge)}</span></div>
+    <div class="row grand"><span>Total</span><span>${money(t.total)}</span></div>`;
+
+  const bind = (attr, fn) => $("#editItemRows").querySelectorAll(`[${attr}]`).forEach(el =>
+    el.addEventListener("change", () => fn(Number(el.getAttribute(attr)), el)));
+  bind("data-e-code", (i, el) => editItems[i].product_code = el.value.trim());
+  bind("data-e-source", (i, el) => editItems[i].product_source = el.value);
+  bind("data-e-pstatus", (i, el) => editItems[i].product_status = el.value);
+  bind("data-e-price", (i, el) => { editItems[i].price = Number(el.value) || 0; renderEditItems(); });
+  bind("data-e-qty", (i, el) => { editItems[i].quantity = Math.max(1, Number(el.value) || 1); renderEditItems(); });
+  $("#editItemRows").querySelectorAll("[data-e-inc]").forEach(b =>
+    b.onclick = () => { const i = Number(b.dataset.eInc); editItems[i].quantity = itemQty(editItems[i]) + 1; renderEditItems(); });
+  $("#editItemRows").querySelectorAll("[data-e-dec]").forEach(b =>
+    b.onclick = () => { const i = Number(b.dataset.eDec); editItems[i].quantity = Math.max(1, itemQty(editItems[i]) - 1); renderEditItems(); });
+  $("#editItemRows").querySelectorAll("[data-e-del]").forEach(b =>
+    b.onclick = () => { editItems.splice(Number(b.dataset.eDel), 1); renderEditItems(); });
+}
+["eExtra","eCourierCharge","eCourierPaid","eDiscount","eDiscountType"].forEach(id =>
+  $("#" + id).addEventListener("input", renderEditItems));
+
+let prodSearchTimer = null;
+$("#prodSearch").addEventListener("input", e => {
+  clearTimeout(prodSearchTimer);
+  const q = e.target.value.trim();
+  const box = $("#prodResults");
+  if (q.length < 2) { box.classList.remove("show"); box.innerHTML = ""; return; }
+  prodSearchTimer = setTimeout(async () => {
+    const { data, error } = await db.from("products")
+      .select("id,name,price").ilike("name", `%${q.replace(/[%_]/g, "")}%`).limit(10);
+    if (error || !data?.length) {
+      box.innerHTML = `<button type="button" disabled>${error ? esc(error.message) : "No products found"}</button>`;
+      box.classList.add("show");
+      return;
+    }
+    box.innerHTML = data.map(p =>
+      `<button type="button" data-add-prod="${esc(p.id)}"><span>${esc(p.name)}</span><b>${money(p.price)}</b></button>`).join("");
+    box.classList.add("show");
+    box.querySelectorAll("[data-add-prod]").forEach(b =>
+      b.onclick = () => {
+        const p = data.find(x => String(x.id) === b.dataset.addProd);
+        editItems.push({ product_name: p.name, price: Number(p.price) || 0, quantity: 1,
+          product_code: "", product_source: "In stock", product_status: "Not Ready" });
+        box.classList.remove("show");
+        $("#prodSearch").value = "";
+        renderEditItems();
+      });
+  }, 300);
+});
+
+function fillEditForm(o) {
+  editItems = o ? JSON.parse(JSON.stringify(itemsOf(o))) : [];
+  $("#bName").value = o?.customer_name || "";
+  $("#bEmail").value = o?.email || "";
+  $("#bPhone").value = o?.phone || "";
+  $("#bCity").value = o?.city || "";
+  $("#bAddress").value = o?.address || "";
+  $("#bDivision").value = o?.division || "";
+  $("#bDistrict").value = o?.district || "";
+  $("#bArea").value = o?.area || "";
+  $("#sameAsBilling").checked = true;
+  syncShipping();
+  $("#eExtra").value = o?.extra_charge ?? 0;
+  $("#eCourierCharge").value = o?.shipping_total ?? o?.delivery_charge ?? 0;
+  $("#eCourierPaid").value = o?.shipping_paid ?? 0;
+  $("#eDiscount").value = o?.discount ?? 0;
+  $("#eDiscountType").value = "Fixed";
+  $("#eCoupon").value = o?.coupon || "";
+  $("#eStatus").value = o?.status || "pending";
+  $("#eSource").value = ["Website","Call","WhatsApp","Facebook","Referred","Old Client","Manual","App"].includes(o?.order_source)
+    ? o.order_source : "Manual";
+  $("#ePayType").value = ["cod","bkash","nagad","card","bank"].includes(o?.payment_method) ? o.payment_method : "cod";
+  $("#eNote").value = o?.order_notes || "";
+  $("#prodSearch").value = "";
+  $("#prodResults").classList.remove("show");
+  renderEditItems();
+}
+function syncShipping() {
+  const same = $("#sameAsBilling").checked;
+  if (same) {
+    $("#sName").value = $("#bName").value;
+    $("#sEmail").value = $("#bEmail").value;
+    $("#sPhone").value = $("#bPhone").value;
+    $("#sCity").value = $("#bCity").value;
+    $("#sAddress").value = $("#bAddress").value;
+  }
+  ["sName","sEmail","sPhone","sCity","sAddress"].forEach(id => $("#" + id).disabled = same);
+}
+$("#sameAsBilling").addEventListener("change", syncShipping);
+["bName","bEmail","bPhone","bCity","bAddress"].forEach(id =>
+  $("#" + id).addEventListener("input", syncShipping));
+
+async function loadEditHistory(orderId) {
+  const wrap = $("#editHistory");
+  if (!orderId) { wrap.innerHTML = `<p style="color:var(--muted);margin:0">New order — no history yet.</p>`; return; }
+  const { data, error } = await db.from("order_history")
+    .select("status,sub_status,note,changed_by,created_at")
+    .eq("order_id", orderId).order("created_at", { ascending: false });
+  if (error || !data?.length) {
+    wrap.innerHTML = `<p style="color:var(--muted);margin:0">No edit history recorded.</p>`;
+    return;
+  }
+  wrap.innerHTML = data.map(h => `
+    <div class="kv"><span class="k">${esc(fmtDate(h.created_at).full)}<br>${esc(h.changed_by || "")}</span>
+    <span class="v">${esc(STATUS_LABEL[h.status] || h.status || "")}${h.note ? `<br><small style="font-weight:500;color:var(--muted)">${esc(h.note)}</small>` : ""}</span></div>`).join("");
+}
+
+function openEdit(order) {
+  editOrderId = order?.id || null;
+  $("#editTitle").textContent = order ? `Edit Order ${order.order_number}` : "Add New Order";
+  $("#editCrumb").textContent = order ? "Edit Order" : "Add New Order";
+  $("#editSaveBtn").textContent = order ? "Update" : "Create Order";
+  fillEditForm(order);
+  loadEditHistory(editOrderId);
+  showView("edit");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+$("#editOrderBtn").onclick = () => { if (currentOrder) openEdit(currentOrder); };
+$("#editBackBtn").onclick = () => {
+  if (editOrderId && currentOrder) showView("detail");
+  else backToList();
+};
+$("#editResetBtn").onclick = () => fillEditForm(editOrderId ? currentOrder : null);
+
+$("#editSaveBtn").onclick = async () => {
+  const name = $("#bName").value.trim();
+  const phone = $("#bPhone").value.trim();
+  if (!name || !phone) { toast("Customer name and phone are required.", true); return; }
+  if (!editItems.length) { toast("Add at least one product.", true); return; }
+
+  const t = editTotalsCalc();
+  let note = $("#eNote").value.trim();
+  if (!$("#sameAsBilling").checked) {
+    const ship = `Shipping: ${$("#sName").value.trim()}, ${$("#sPhone").value.trim()}, ${$("#sAddress").value.trim()}${$("#sCity").value.trim() ? ", " + $("#sCity").value.trim() : ""}`;
+    note = note ? `${note}\n${ship}` : ship;
+  }
+  const payload = {
+    customer_name: name,
+    email: $("#bEmail").value.trim() || null,
+    phone,
+    city: $("#bCity").value.trim() || null,
+    address: $("#bAddress").value.trim() || null,
+    division: $("#bDivision").value || null,
+    district: $("#bDistrict").value.trim() || null,
+    area: $("#bArea").value.trim() || null,
+    items: editItems,
+    subtotal: t.subtotal,
+    discount: t.discount,
+    extra_charge: t.extra,
+    coupon: $("#eCoupon").value.trim() || null,
+    shipping_total: t.courierCharge,
+    shipping_paid: Number($("#eCourierPaid").value) || 0,
+    delivery_charge: t.courierCharge,
+    total: t.total,
+    status: $("#eStatus").value,
+    order_source: $("#eSource").value,
+    payment_method: $("#ePayType").value,
+    order_notes: note || null,
+  };
+
+  const btn = $("#editSaveBtn");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Saving…';
+
+  let saved = null, error = null;
+  if (editOrderId) {
+    ({ data: saved, error } = await db.from("orders").update(payload).eq("id", editOrderId).select().single());
+    if (error && /column|does not exist/i.test(error.message)) {
+      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_notes, ...base } = payload;
+      ({ data: saved, error } = await db.from("orders").update(base).eq("id", editOrderId).select().single());
+      if (!error) toast("Saved basic fields — run ERP SQL migration for full fields.", true);
+    }
+  } else {
+    const orderNumber = "GH" + Date.now().toString().slice(-10);
+    ({ data: saved, error } = await db.from("orders").insert({
+      ...payload,
+      order_number: orderNumber,
+      delivery_area: "inside",
+      payment_status: "unpaid",
+    }).select().single());
+    if (error && /column|does not exist/i.test(error.message)) {
+      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_notes, ...base } = payload;
+      ({ data: saved, error } = await db.from("orders").insert({
+        ...base, order_number: orderNumber, delivery_area: "inside", payment_status: "unpaid",
+      }).select().single());
+    }
+  }
+
+  btn.disabled = false;
+  btn.textContent = editOrderId ? "Update" : "Create Order";
+  if (error || !saved) { toast("Save failed: " + (error?.message || "unknown error"), true); return; }
+
+  await db.from("order_history").insert({
+    order_id: saved.id,
+    status: saved.status,
+    note: editOrderId ? "Order edited" : "Order created manually",
+    changed_by: user.email,
+  });
+  currentOrder = saved;
+  toast(editOrderId ? `Order ${saved.order_number} updated.` : `Order ${saved.order_number} created.`);
+  renderDetail(saved);
+  showView("detail");
+  loadTimeline(saved.id);
+  loadCounts();
 };
 
 roleCheck();

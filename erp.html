@@ -163,6 +163,34 @@ table.items th.num,table.items td.num{text-align:right;white-space:nowrap}
 .modal{background:#fff;border-radius:18px;max-width:440px;width:100%;padding:26px;box-shadow:0 24px 60px rgba(0,0,0,.3);animation:rise .3s ease both}
 .modal h3{margin:0 0 8px;color:var(--navy);font-size:18px}.modal p{color:var(--muted);margin:0 0 20px}
 .modal .actions{display:flex;justify-content:flex-end;gap:10px}
+
+.nav-group{width:100%}.nav-parent{display:flex;align-items:center;gap:11px;width:100%;padding:10px 12px;border:0;border-radius:10px;background:rgba(119,194,50,.16);color:#fff;font-weight:700;font-size:13.5px;text-align:left}
+.nav-parent .chev{margin-left:auto;transition:transform .2s}.nav-group.closed .chev{transform:rotate(-90deg)}
+.nav-sub{display:flex;flex-direction:column;gap:2px;margin:4px 0 4px 20px;padding-left:12px;border-left:1px solid rgba(255,255,255,.14)}
+.nav-group.closed .nav-sub{display:none}.nav-sub a{padding:8px 10px;font-size:13px}
+.src-tag{display:inline-block;margin-top:4px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef4ff;color:#2b55b8}
+.courier-tag{display:inline-block;margin-top:4px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#fdf1e0;color:#9a6414}
+.bill-lines{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.55}.bill-lines b{color:var(--navy)}
+.assign-select{max-width:150px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px;font-weight:600;margin-bottom:6px}
+.item-ctrl{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.item-ctrl select,.item-ctrl input{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fbfcfe;font-size:12.5px}
+.item-ctrl input{width:130px}
+.modal.wide{max-width:640px;max-height:92vh;overflow:auto}
+.modal .field{margin-bottom:13px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.form-grid .wide{grid-column:span 2}
+.edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+.qty-stepper{display:inline-flex;align-items:center;gap:6px}.qty-stepper button{width:28px;height:28px;border:1px solid var(--line);background:#fff;border-radius:8px;font-weight:800}
+.qty-stepper input{width:52px;text-align:center;padding:6px;border:1px solid var(--line);border-radius:8px}
+.price-input{width:110px;padding:7px 9px;border:1px solid var(--line);border-radius:8px}
+.icon-btn{border:1px solid var(--line);background:#fff;border-radius:8px;width:32px;height:32px;color:var(--red);font-weight:800}
+.search-results{border:1px solid var(--line);border-radius:10px;margin-top:8px;overflow:hidden;display:none}
+.search-results.show{display:block}.search-results button{display:flex;justify-content:space-between;width:100%;padding:10px 13px;border:0;border-bottom:1px solid #eef2f6;background:#fff;text-align:left}
+.search-results button:hover{background:#f7fbf1}
+details.history-box summary{cursor:pointer;font-weight:800;color:var(--navy);padding:4px 0}
+.check-line{display:flex;align-items:center;gap:9px;font-weight:600;margin-bottom:14px}.check-line input{width:17px;height:17px;accent-color:var(--green)}
+.view-summary{font-size:13.5px}.view-summary table{width:100%;border-collapse:collapse;margin:12px 0}
+.view-summary th,.view-summary td{border-bottom:1px solid var(--line);padding:8px;text-align:left}
+@media(max-width:900px){.edit-grid{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr}.form-grid .wide{grid-column:span 1}}
+@media print{body *{visibility:hidden}#viewModal,#viewModal *{visibility:visible}#viewModal{position:absolute;inset:0;background:#fff}.modal .actions{display:none}}
 @media(max-width:1250px){.filter-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:1100px){.filter-grid{grid-template-columns:repeat(2,1fr)}.status-row{flex-direction:column;align-items:stretch}.filter-actions{justify-content:flex-end}.detail-grid{grid-template-columns:1fr}.summary-strip{grid-template-columns:repeat(2,1fr)}.summary-strip .cell{border-bottom:1px solid var(--line)}}
 @media(max-width:820px){.sidebar{transform:translateX(-100%)}.sidebar.open{transform:none;box-shadow:0 0 60px rgba(0,0,0,.4)}.scrim{display:block;position:fixed;inset:0;background:rgba(11,20,32,.5);z-index:39;opacity:0;pointer-events:none;transition:opacity .25s}.scrim.show{opacity:1;pointer-events:auto}.main{margin-left:0}.hamburger{display:inline-flex}.content{padding:18px 14px 40px}.topbar{padding:10px 14px}.user-pill .who{display:none}.two-col{grid-template-columns:1fr}}
@@ -193,9 +221,17 @@ table.items th.num,table.items td.num{text-align:right;white-space:nowrap}
     </div>
     <nav class="nav">
       <div class="nav-label">Manage</div>
-      <a href="/erp" class="active" aria-current="page">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-        Order Manage</a>
+      <div class="nav-group" id="orderNavGroup">
+        <button type="button" class="nav-parent" id="orderNavToggle" aria-expanded="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          Order Manage <span class="chev">▾</span></button>
+        <div class="nav-sub">
+          <a href="#" data-nav="add">Add New Order</a>
+          <a href="#" data-nav="list" class="active">Order List</a>
+          <a href="#" data-nav="pre">Pre Orders</a>
+          <a href="#" data-nav="failed">Failed Order List</a>
+        </div>
+      </div>
       <a href="/admin">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
         Dashboard</a>
@@ -316,6 +352,10 @@ table.items th.num,table.items td.num{text-align:right;white-space:nowrap}
         <div class="page-head">
           <button class="btn btn-ghost" id="backBtn" type="button">← Back to orders</button>
           <h2 id="detailTitle">Order Details</h2>
+          <div style="margin-left:auto;display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn btn-ghost" id="viewOrderBtn" type="button">View Order</button>
+            <button class="btn btn-primary" id="editOrderBtn" type="button">Edit Order</button>
+          </div>
         </div>
 
         <div class="card summary-strip" id="summaryStrip"></div>
@@ -326,11 +366,11 @@ table.items th.num,table.items td.num{text-align:right;white-space:nowrap}
               <h3 class="card-title"><span class="ico">🛍️</span>Order Items</h3>
               <div style="overflow-x:auto">
                 <table class="items" aria-label="Order items">
-                  <thead><tr><th>Product</th><th class="num">Price</th><th class="num">Quantity</th><th class="num">Total</th></tr></thead>
+                  <thead><tr><th>Product</th><th>Product Code</th><th class="num">Price</th><th class="num">Quantity</th><th class="num">Total Price</th></tr></thead>
                   <tbody id="itemRows"></tbody>
                 </table>
               </div>
-              <div class="totals" id="totalsBlock"></div>
+              <div class="totals" id="totalsBlock"></div><div style="text-align:right;margin-top:14px"><button class="btn btn-primary" id="makePaymentBtn" type="button">Make payment</button></div>
             </div>
 
             <div class="two-col">
@@ -356,6 +396,11 @@ table.items th.num,table.items td.num{text-align:right;white-space:nowrap}
             </div>
 
             <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">📦</span>Courier Status</h3>
+              <div id="courierStatus"></div>
+            </div>
+
+            <div class="card card-pad">
               <h3 class="card-title"><span class="ico">🕘</span>Order Timeline</h3>
               <div id="timelineWrap"></div>
             </div>
@@ -364,10 +409,39 @@ table.items th.num,table.items td.num{text-align:right;white-space:nowrap}
           <div class="detail-col">
             <div class="card card-pad">
               <h3 class="card-title"><span class="ico">🧑‍💼</span>Assigned to</h3>
+              <div class="field">
+                <label for="dSupervised">Select Supervised Person</label>
+                <input id="dSupervised" type="text" placeholder="Supervised person name">
+              </div>
               <div class="field" style="margin:0">
-                <label for="dAssigned">Staff name</label>
+                <label for="dAssigned">Assigned to</label>
                 <input id="dAssigned" type="text" placeholder="e.g. Mahmud">
               </div>
+            </div>
+
+
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">🚚</span>Courier charges</h3>
+              <div class="field"><label for="dCourier">Select Courier</label>
+                <select id="dCourier">
+                  <option value="">Select Courier Option</option>
+                  <optgroup label="Courier">
+                    <option>Steadfast</option><option>Pathao Courier</option><option>Pathao Apps</option>
+                    <option>RedX</option><option>CarryBee</option><option>Sundarban</option>
+                    <option>S.A. Paribahan</option><option>Paperfly</option>
+                  </optgroup>
+                  <optgroup label="Pickup">
+                    <option>Pickup-Dhaka</option><option>Pickup-Chattogram</option><option>Pickup-Khulna</option>
+                    <option>Pickup-Rajshahi</option><option>Pickup-Sylhet</option>
+                  </optgroup>
+                </select></div>
+              <div class="field"><label for="dPickupDate">Pickup Date</label>
+                <input id="dPickupDate" type="date"></div>
+              <div class="field"><label for="dShippingTotal">Shipping Total</label>
+                <input id="dShippingTotal" type="number" min="0" placeholder="Total charge"></div>
+              <div class="field"><label for="dShippingPaid">Shipping Paid</label>
+                <input id="dShippingPaid" type="number" min="0" placeholder="Total Paid"></div>
+              <button class="btn btn-primary btn-block" id="courierUpdateBtn" type="button">Update ➤</button>
             </div>
 
             <div class="card card-pad">
@@ -381,6 +455,81 @@ table.items th.num,table.items td.num{text-align:right;white-space:nowrap}
               <button class="btn btn-primary btn-block" id="updateBtn" type="button">Update</button>
               <p class="form-msg" id="updateMessage" role="alert"></p>
               <div class="mini-history" id="miniHistory"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="editView" class="hidden">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><span>Home</span><span class="sep">/</span><span>Order List</span><span class="sep">/</span><b id="editCrumb">Edit Order</b></nav>
+        <div class="page-head">
+          <button class="btn btn-ghost" id="editBackBtn" type="button">← Back</button>
+          <h2 id="editTitle">Edit Order</h2>
+          <div style="margin-left:auto;display:flex;gap:10px">
+            <button class="btn btn-ghost" id="editResetBtn" type="button">Reset</button>
+            <button class="btn btn-primary" id="editSaveBtn" type="button">Update</button>
+          </div>
+        </div>
+        <div class="edit-grid">
+          <div class="detail-col">
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">🛍️</span>Product Information</h3>
+              <div class="field"><label for="prodSearch">Search product to add</label>
+                <input id="prodSearch" type="search" placeholder="Type product name…">
+                <div class="search-results" id="prodResults"></div></div>
+              <div style="overflow-x:auto"><table class="items" aria-label="Edit items">
+                <thead><tr><th>Product</th><th class="num">Price</th><th>Quantity</th><th class="num">Total</th><th></th></tr></thead>
+                <tbody id="editItemRows"></tbody></table></div>
+              <div class="totals" id="editTotals"></div>
+            </div>
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">🧾</span>Billing Information</h3>
+              <div class="form-grid">
+                <div class="field"><label>Name</label><input id="bName"></div>
+                <div class="field"><label>Email</label><input id="bEmail" type="email"></div>
+                <div class="field"><label>Phone</label><input id="bPhone"></div>
+                <div class="field"><label>City</label><input id="bCity"></div>
+                <div class="field wide"><label>Address</label><input id="bAddress"></div>
+                <div class="field"><label>Division</label><select id="bDivision"><option value="">Select Division</option><option>Dhaka</option><option>Chattogram</option><option>Khulna</option><option>Rajshahi</option><option>Barishal</option><option>Sylhet</option><option>Rangpur</option><option>Mymensingh</option></select></div>
+                <div class="field"><label>District</label><input id="bDistrict"></div>
+                <div class="field"><label>Area</label><input id="bArea"></div>
+              </div>
+            </div>
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">🚚</span>Shipping Information</h3>
+              <label class="check-line"><input type="checkbox" id="sameAsBilling"> Same as Billing</label>
+              <div class="form-grid">
+                <div class="field"><label>Name</label><input id="sName"></div>
+                <div class="field"><label>Email</label><input id="sEmail" type="email"></div>
+                <div class="field"><label>Phone</label><input id="sPhone"></div>
+                <div class="field"><label>City</label><input id="sCity"></div>
+                <div class="field wide"><label>Address</label><input id="sAddress"></div>
+              </div>
+            </div>
+          </div>
+          <div class="detail-col">
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">💰</span>Price and Status</h3>
+              <div class="field"><label>Extra Charge</label><input id="eExtra" type="number" min="0" value="0"></div>
+              <div class="field"><label>Total Amount</label><input id="eTotal" type="number" min="0" readonly></div>
+              <div class="field"><label>Courier Charge</label><input id="eCourierCharge" type="number" min="0" value="0"></div>
+              <div class="field"><label>Courier Paid</label><input id="eCourierPaid" type="number" min="0" value="0"></div>
+              <div class="form-grid">
+                <div class="field"><label>Discount</label><input id="eDiscount" type="number" min="0" value="0"></div>
+                <div class="field"><label>Discount Type</label><select id="eDiscountType"><option>Fixed</option><option>Percent</option></select></div>
+              </div>
+              <div class="field"><label>Coupon</label><input id="eCoupon" placeholder="Coupon code"></div>
+              <div class="field"><label>Order status</label><select id="eStatus"></select></div>
+              <div class="field"><label>Order Source</label><select id="eSource"><option>Website</option><option>Call</option><option>WhatsApp</option><option>Facebook</option><option>Referred</option><option>Old Client</option><option>Manual</option><option>App</option></select></div>
+            </div>
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">💳</span>Payment Info</h3>
+              <div class="field"><label>Payment Type</label><select id="ePayType"><option value="cod">Cash on Delivery</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="card">Card</option><option value="bank">Bank</option></select></div>
+              <div class="field"><label>Note</label><textarea id="eNote" rows="3" placeholder="Order note"></textarea></div>
+            </div>
+            <div class="card card-pad">
+              <details class="history-box"><summary>Order Edit History</summary>
+                <div id="editHistory" style="margin-top:12px"></div></details>
             </div>
           </div>
         </div>
@@ -400,9 +549,43 @@ table.items th.num,table.items td.num{text-align:right;white-space:nowrap}
   </div>
 </div>
 
+
+<div class="modal-back" id="paymentBack" role="dialog" aria-modal="true" aria-labelledby="paymentTitle">
+  <div class="modal wide">
+    <h3 id="paymentTitle">Make Payment</h3>
+    <p id="payTotalLine"></p>
+    <form id="paymentForm">
+      <div class="form-grid">
+        <div class="field"><label>Receivable Amount *</label><input id="payAmount" type="number" min="1" required></div>
+        <div class="field"><label>Charge</label><input id="payCharge" type="number" min="0" value="0"></div>
+        <div class="field"><label>Payment Type *</label><select id="payType" required>
+          <option value="">Select Payment Type</option><option>Cash on Delivery</option><option>Online Banking</option>
+          <option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank Transfer</option><option>Card</option></select></div>
+        <div class="field"><label>Payment Date</label><input id="payDate" type="date"></div>
+        <div class="field"><label>Payment Reference *</label><input id="payRef" required placeholder="Transaction / reference ID"></div>
+        <div class="field"><label>Payment Note *</label><input id="payNote" required placeholder="Note"></div>
+      </div>
+      <div class="actions" style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px">
+        <button class="btn btn-ghost" id="payClose" type="button">Close</button>
+        <button class="btn btn-primary" id="payFinalize" type="submit">Finalize Payment</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-back" id="viewBack" role="dialog" aria-modal="true" aria-labelledby="viewTitle">
+  <div class="modal wide" id="viewModal">
+    <h3 id="viewTitle">View Order</h3>
+    <div class="view-summary" id="viewSummary"></div>
+    <div class="actions" style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
+      <button class="btn btn-ghost" id="viewClose" type="button">Close</button>
+      <button class="btn btn-primary" id="viewPrint" type="button">Print</button>
+    </div>
+  </div>
+</div>
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="/config.js"></script>
-<script type="module" src="/erp.js?v=20261216c"></script>
+<script type="module" src="/erp.js?v=20261216d"></script>
 </body>
 </html>
