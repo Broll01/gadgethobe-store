@@ -37,6 +37,9 @@ let recent=(()=>{try{const w=JSON.parse(localStorage.getItem("gh-recent")||"[]")
 function cardHTML(p){const cat=normCategory(p.category),out=Number(p.stock)<=0,wish=wishlist.includes(String(p.id));return `<article class="product-card" data-detail="${safe(p.id)}" data-slug="${slugify(p.name)}" tabindex="0" role="button" aria-label="View ${safe(p.name)}"><div class="product-image"><img src="${safe(productImage(p))}" alt="${safe(p.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/placeholder.svg'">${p.badge?`<span class="product-badge">${safe(p.badge)}</span>`:""}<button type="button" class="wish-btn${wish?" active":""}" data-wish="${safe(p.id)}" aria-label="${wish?"Remove":"Add"} ${safe(p.name)} ${wish?"from":"to"} wishlist" aria-pressed="${wish}">${wish?"♥":"♡"}</button><button type="button" class="quick-btn" data-quick="${safe(p.id)}">Quick view</button></div><div class="product-info"><span class="product-category">${safe(cat)}</span><h3>${safe(p.name)}</h3>${p.brand?`<p class="product-brand">${safe(p.brand)}</p>`:""}<p class="product-desc">${safe(p.description||"Explore this gadget at Gadgethobe.")}</p><p class="stock-line ${out?"out":"in"}">${out?"Out of stock":"In stock"}${p.warranty?" · "+safe(p.warranty):""}</p><div class="product-bottom"><span class="price">${money(p.price)}</span><button class="add-button" aria-label="Add ${safe(p.name)} to cart" data-add="${safe(p.id)}" ${out?"disabled":""}>${out?"Out of stock":"+ Add"}</button></div></div></article>`}
 function renderSaved(){const rg=$("#recentGrid"),wg=$("#wishGrid");if(rg){const items=recent.map(id=>products.find(p=>String(p.id)===id)).filter(Boolean).slice(0,4);$("#recentSection").hidden=!items.length||isProductPage();rg.innerHTML=items.map(cardHTML).join("")}if(wg){const items=wishlist.map(id=>products.find(p=>String(p.id)===id)).filter(Boolean);$("#wishSection").hidden=!items.length||isProductPage();wg.innerHTML=items.map(cardHTML).join("")}}
 function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2400)}
+function reconcileCart(){let changed=false;const byName=new Map(products.map(p=>[String(p.name).toLowerCase(),p]));const byId=new Map(products.map(p=>[String(p.id),p]));
+ cart=cart.map(i=>{const p=byId.get(String(i.id))||byName.get(String(i.name).toLowerCase());if(!p||String(p.id).startsWith("gh-")||String(p.id).startsWith("demo-"))return i;if(String(i.id)!==String(p.id)||Number(i.price)!==Number(p.price))changed=true;return {...i,id:p.id,name:p.name,price:Number(p.price)}});
+ if(changed)localStorage.setItem("gh-cart",JSON.stringify(cart));renderCart();}
 async function loadProducts(){const g=$("#productGrid");if(g&&!isProductPage())g.innerHTML=Array.from({length:8},()=>'<div class="skeleton-card" aria-hidden="true"></div>').join("");
   // Only approved catalog products may show. Old sample/seed rows in the DB
   // (wrong brand/price) are ignored until cleanup SQL deactivates them.
@@ -52,7 +55,7 @@ async function loadProducts(){const g=$("#productGrid");if(g&&!isProductPage())g
       for(const p of approvedCatalogue)if(!seen.has(p.name.toLowerCase()))merged.push(p);
       products=merged;
     } else if(error) console.warn("Product load:",error.message);}
-  populateBrands();renderProducts();renderSaved();route();
+  reconcileCart();populateBrands();renderProducts();renderSaved();route();
 }
 function populateBrands(){const sel=$("#brandSelect");if(!sel)return;const brands=[...new Set(products.map(p=>p.brand).filter(Boolean))].sort();sel.innerHTML='<option value="All">All brands</option>'+brands.map(b=>`<option value="${safe(b)}">${safe(b)}</option>`).join("");sel.value=brandFilter;}
 function renderProducts(){
@@ -247,13 +250,13 @@ document.addEventListener("click",e=>{if(!e.target.closest(".search"))closeSugge
     if(m.delivery_area)setArea(m.delivery_area);}}
  }catch(_){}
 })();
-$("#cartArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutOpen").onclick=()=>{if(!cart.length){toast("Your cart is empty");return}closeCart();$("#checkoutDialog").showModal()};
+$("#cartArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutOpen").onclick=()=>{if(!cart.length){toast("Your cart is empty");return}closeCart();renderCart();$("#checkoutDialog").showModal()};
 $("#checkoutClose").onclick=()=>$("#checkoutDialog").close();
 $("#checkoutForm").addEventListener("submit",async e=>{
   e.preventDefault();const btn=$("#placeOrderButton"),msg=$("#checkoutMessage");msg.textContent="";
   const fail=t=>{msg.textContent=t+" If the problem continues, WhatsApp 01948-807716 and we will help you place your order."};
   if(!cart.length){msg.textContent="Your cart is empty.";return}
-  if(cart.some(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-"))){msg.textContent="Online ordering for these items is not open yet. Please WhatsApp 01948-807716 and we will help you place your order.";return}
+  reconcileCart();renderCart();
   const form=new FormData(e.currentTarget);
   const name=String(form.get("customer_name")||"").trim(),phone=String(form.get("phone")||"").trim(),addressRaw=String(form.get("address")||"").trim(),email=String(form.get("email")||"").trim();setArea(form.get("delivery_area")||deliveryArea);const address=addressRaw;
   if(name.length<2){fail("Please enter your full name.");return}
@@ -263,6 +266,13 @@ $("#checkoutForm").addEventListener("submit",async e=>{
   if(!supabase){fail("Ordering is temporarily unavailable.");return}
   btn.disabled=true;btn.textContent="Submitting...";
   try{
+    if(cart.some(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-"))){
+      const names=[...new Set(cart.filter(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-")).map(i=>i.name))];
+      const {data:byName,error:nErr}=await supabase.from("products").select("id,name,price,stock,active").in("name",names).eq("active",true);
+      if(nErr)throw nErr;
+      for(const i of cart){if(String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-")){const p=(byName||[]).find(x=>x.name.toLowerCase()===String(i.name).toLowerCase());if(!p)throw new Error(`"${i.name}" is not available for online order yet.`);i.id=p.id;i.price=Number(p.price)}}
+      localStorage.setItem("gh-cart",JSON.stringify(cart));renderCart();
+    }
     const ids=[...new Set(cart.map(i=>String(i.id)))];
     const {data:fresh,error:pErr}=await supabase.from("products").select("id,name,price,stock,active").in("id",ids);
     if(pErr)throw pErr;
@@ -277,7 +287,7 @@ $("#checkoutForm").addEventListener("submit",async e=>{
     localStorage.setItem("gh-profile",JSON.stringify({name,phone,address:addressRaw,email}));cart=[];saveCart();e.currentTarget.reset();
     msg.textContent=`Order received! Reference: ${row.order_number}. Subtotal ${money(row.subtotal)} + delivery ${money(row.delivery_charge)} (${areaLabel()}) = Total ${money(row.total)} — Cash on Delivery. We will call/WhatsApp ${phone} to confirm. Track it anytime at gadgethobe.com/account with your order number + phone.`;
     toast(`Order received! Reference: ${row.order_number}`);
-  }catch(err){console.warn("Checkout:",err);fail("Could not submit your order. Please try again.")}
+  }catch(err){console.warn("Checkout:",err);fail(err?.message?`Could not submit your order: ${err.message}`:"Could not submit your order. Please try again.")}
   finally{btn.disabled=false;btn.textContent="Place order →"}
 });
 $("#year").textContent=new Date().getFullYear();
