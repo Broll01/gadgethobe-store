@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Gadgethobe ERP — Order Management</title>
+<link rel="icon" href="favicon.svg">
+<style>
+:root{--green:#77C232;--navy:#0d2137;--navy2:#14304f;--bg:#f2f5f8;--card:#fff;--line:#dbe3ea;--muted:#63798c;--red:#d64545;--amber:#e8a13a}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:#16283a}
+.hidden{display:none!important}
+header{background:var(--navy);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header .brand{font-weight:800;font-size:20px}header .brand span{color:var(--green)}
+header .spacer{flex:1}header .who{color:#b9cbdc;font-size:14px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px}
+button.primary{background:var(--green);border-color:var(--green);color:#0d2137;font-weight:700}
+button.ghost{background:transparent;color:#fff;border-color:#3a5876}
+main{max-width:1400px;margin:0 auto;padding:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+#loginPanel{max-width:400px;margin:60px auto}
+#loginPanel label{display:block;margin:12px 0 4px;font-weight:600}
+input,select,textarea{font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff;width:100%}
+#loginPanel button{width:100%;margin-top:16px}
+.msg{color:var(--red);min-height:1.2em;margin-top:10px}
+#setupBanner{background:#fff4e0;border:1px solid var(--amber);border-radius:10px;padding:12px 16px;margin-bottom:14px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.tabs button{border-radius:999px;padding:8px 16px;font-weight:600}
+.tabs button.active{background:var(--navy);color:#fff;border-color:var(--navy)}
+.tabs .count{background:var(--green);color:#0d2137;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;margin-left:6px}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:14px}
+.filters label{font-size:13px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px}
+.filters .grow{flex:1;min-width:220px}.filters input,.filters select{width:auto}
+.filters .grow input{width:100%}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;background:var(--navy);color:#fff;padding:10px;white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:hover td{background:#f7faf2}
+small{color:var(--muted)}
+.tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.tag.pending{background:#fff0d6;color:#8a5a00}.tag.confirmed{background:#e2f0ff;color:#14508f}
+.tag.processing{background:#e8e4ff;color:#4630a8}.tag.shipped{background:#ffe8f3;color:#a1145c}
+.tag.delivered{background:#e2f5d2;color:#3d6b12}.tag.cancelled{background:#ffe0e0;color:#9c1c1c}
+.tag.returned{background:#e8e8e8;color:#444}
+.pager{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}
+.pager .spacer{flex:1}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.field{margin-bottom:12px}.field label{display:block;font-weight:600;margin-bottom:4px}
+.timeline{list-style:none;margin:0;padding:0}
+.timeline li{border-left:3px solid var(--green);padding:8px 0 8px 14px;margin-left:6px;position:relative}
+.timeline li::before{content:"";position:absolute;left:-7px;top:14px;width:11px;height:11px;border-radius:50%;background:var(--green)}
+.timeline .when{color:var(--muted);font-size:13px}
+.viewtabs{display:flex;gap:8px;margin-bottom:14px}
+.viewtabs button.active{background:var(--green);border-color:var(--green);color:#0d2137;font-weight:700}
+h2{margin:0 0 14px}h3{margin:0 0 10px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Gadget<span>hobe</span> ERP</div>
+  <div>Order Management</div>
+  <div class="spacer"></div>
+  <a href="sheet.html" style="color:#b9cbdc">Order Sheet</a>
+  <div class="who" id="who"></div>
+  <button class="ghost hidden" id="logout">Sign out</button>
+</header>
+<main>
+  <section id="loginPanel" class="card hidden">
+    <h2>Admin sign in</h2>
+    <form id="loginForm">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" required autocomplete="username">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" required autocomplete="current-password">
+      <button class="primary" type="submit">Sign in</button>
+      <p class="msg" id="loginMessage"></p>
+    </form>
+  </section>
+
+  <section id="dashboard" class="hidden">
+    <div id="setupBanner" class="hidden"></div>
+
+    <div id="listView">
+      <div class="tabs" id="statusTabs"></div>
+      <div class="filters">
+        <div class="grow"><label for="search">Search (order number / phone / name)</label>
+          <input id="search" type="search" placeholder="e.g. GH261215… or 01…"></div>
+        <div><label for="fromDate">From date</label><input id="fromDate" type="date"></div>
+        <div><label for="toDate">To date</label><input id="toDate" type="date"></div>
+        <div><label for="pageSize">Per page</label>
+          <select id="pageSize"><option>25</option><option selected>50</option><option>100</option><option>200</option></select></div>
+        <button class="primary" id="applyFilters">Apply</button>
+        <button id="clearFilters">Clear</button>
+      </div>
+      <div class="card tablewrap" style="padding:0">
+        <table>
+          <thead id="tableHead"></thead>
+          <tbody id="orderRows"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span id="showing"></span><div class="spacer"></div>
+        <button id="prevPage">‹ Previous</button>
+        <span id="pageInfo"></span>
+        <button id="nextPage">Next ›</button>
+      </div>
+    </div>
+
+    <div id="detailView" class="hidden">
+      <button id="backToList">‹ Back to orders</button>
+      <div style="height:14px"></div>
+      <div class="grid">
+        <div class="card">
+          <h2 id="detailTitle">Order</h2>
+          <div id="detailBody"></div>
+        </div>
+        <div>
+          <div class="card" style="margin-bottom:18px">
+            <h3>Update order</h3>
+            <div class="field"><label for="dStatus">Order status</label><select id="dStatus"></select></div>
+            <div class="field"><label for="dSubStatus">Order sub-status</label><select id="dSubStatus"></select></div>
+            <div class="field"><label for="dAssigned">Assigned to</label><input id="dAssigned" type="text" placeholder="Staff name / ID"></div>
+            <div class="field"><label for="dNotes">Order notes</label><textarea id="dNotes" rows="3" placeholder="Reason / remark"></textarea></div>
+            <button class="primary" id="updateOrder">Update</button>
+            <p class="msg" id="detailMessage"></p>
+          </div>
+          <div class="card">
+            <h3>Timeline</h3>
+            <ul class="timeline" id="timeline"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="config.js"></script>
+<script type="module" src="erp.js"></script>
+</body>
+</html>
