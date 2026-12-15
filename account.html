@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Account — Gadgethobe</title>
+<meta name="description" content="Sign in to Gadgethobe, view your orders and track your cash on delivery order.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://www.gadgethobe.com/account">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=20261215l">
+</head><body>
+<div class="topline">Smart choices. Better gadgets. Nationwide delivery across Bangladesh.</div>
+<header class="site-header">
+<a class="brand" href="/" aria-label="Gadgethobe home"><img class="brand-logo" src="/logo.svg" alt="Gadget হবে"></a>
+<nav class="header-actions"><a href="/">Shop</a><a class="wa-link" href="https://wa.me/8801948807716" target="_blank" rel="noopener">WhatsApp</a></nav>
+</header>
+<main class="account-wrap">
+<span class="eyebrow">GADGETHOBE ACCOUNT</span>
+<h1 id="accountTitle">Sign in</h1>
+<p class="account-sub">Sign in to see your orders, save your delivery details and check out faster. Guest checkout always works without an account.</p>
+
+<section class="account-card" id="authCard">
+<div class="auth-tabs" role="tablist">
+<button type="button" id="tabSignin" class="active">Sign in</button>
+<button type="button" id="tabSignup">Create account</button>
+<button type="button" id="tabMagic">Email link</button>
+</div>
+<form id="authForm" class="account-form">
+<label id="nameField" hidden>Full name<input name="full_name" autocomplete="name"></label>
+<label>Email<input name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
+<label id="passwordField">Password<input name="password" type="password" autocomplete="current-password" minlength="6" placeholder="At least 6 characters"></label>
+<button class="button button-primary full-width" id="authSubmit">Sign in</button>
+<p class="form-message" id="authMessage" role="status"></p>
+<button type="button" class="text-link" id="forgotBtn">Forgot password?</button>
+</form>
+</section>
+
+<section class="account-card" id="profileCard" hidden>
+<div class="account-head"><h2 id="helloName">My account</h2><button class="button button-outline" id="signOutBtn">Sign out</button></div>
+<p class="account-sub" id="accountEmail"></p>
+<form id="profileForm" class="account-form">
+<label>Full name<input name="full_name" autocomplete="name"></label>
+<label>Phone<input name="phone" pattern="01[0-9]{9}" placeholder="01XXXXXXXXX" inputmode="numeric" autocomplete="tel"></label>
+<label>Delivery address<textarea name="address" rows="2" placeholder="House, road, area, district"></textarea></label>
+<label>Delivery area<select name="delivery_area"><option value="inside">Inside Dhaka — ৳60</option><option value="outside">Outside Dhaka — ৳100</option></select></label>
+<button class="button button-primary">Save details</button>
+<p class="form-message" id="profileMessage" role="status"></p>
+</form>
+<h2>My orders</h2>
+<div id="myOrders"><p class="empty-state">Loading your orders…</p></div>
+<h2>Wishlist</h2>
+<div id="accountWishlist"><p class="empty-state">Nothing saved yet. Tap ♡ on any product.</p></div>
+</section>
+
+<section class="account-card" id="track">
+<h2>Track your order</h2>
+<p class="account-sub">No account needed — enter the order number from your confirmation and the phone number you ordered with.</p>
+<form id="trackForm" class="account-form">
+<label>Order number<input name="order_number" required placeholder="GH…" autocomplete="off"></label>
+<label>Phone number<input name="phone" required pattern="01[0-9]{9}" placeholder="01XXXXXXXXX" inputmode="numeric"></label>
+<button class="button button-primary">Track order</button>
+<p class="form-message" id="trackMessage" role="status"></p>
+</form>
+<div id="trackResult"></div>
+</section>
+</main>
+<footer class="footer"><a class="brand brand-footer" href="/"><img class="brand-logo" src="/logo.svg" alt="Gadget হবে"></a>
+<p>Contact: <a href="https://wa.me/8801948807716" target="_blank" rel="noopener">WhatsApp 01948-807716</a> · <a href="mailto:hello@gadgethobe.com">hello@gadgethobe.com</a></p>
+<nav class="footer-links"><a href="/delivery">Delivery</a><a href="/returns">Returns &amp; refunds</a><a href="/warranty">Warranty</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></footer>
+<script src="/config.js?v=20261215l"></script>
+<script type="module" src="/account.js?v=20261215l"></script>
+</body></html>

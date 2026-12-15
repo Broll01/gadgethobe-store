@@ -198,8 +198,55 @@ $("#menuOpen").onclick=openMenu;$("#menuClose").onclick=closeMenu;
 $("#sortSelect").addEventListener("change",e=>{sortMode=e.target.value;renderProducts()});
 $("#inStockOnly").addEventListener("change",e=>{inStockOnly=e.target.checked;renderProducts()});
 $("#clearFilters").onclick=()=>{$("#searchInput").value="";sortMode="featured";$("#sortSelect").value="featured";inStockOnly=false;$("#inStockOnly").checked=false;brandFilter="All";const bs=$("#brandSelect");if(bs)bs.value="All";setCategory("All")};
-$("#searchForm").addEventListener("submit",e=>{e.preventDefault();if(isProductPage()){location.href="/?q="+encodeURIComponent($("#searchInput").value.trim());return}renderProducts();$("#products").scrollIntoView({behavior:"smooth"})});
-let searchTimer;$("#searchInput").addEventListener("input",e=>{clearTimeout(searchTimer);const q=e.target.value.trim().toLowerCase();const box=$("#searchSuggest");if(box){if(q.length<2){box.hidden=true;e.target.setAttribute("aria-expanded","false")}else{const hits=products.filter(p=>(p.name+" "+(p.brand||"")+" "+normCategory(p.category)).toLowerCase().includes(q)).slice(0,6);box.innerHTML=hits.length?hits.map(p=>`<button type="button" role="option" data-suggest="${safe(slugify(p.name))}"><span>${safe(p.name)}</span><b>${money(p.price)}</b></button>`).join(""):'<p class="suggest-empty">No matches yet</p>';box.hidden=false;e.target.setAttribute("aria-expanded","true");box.querySelectorAll("[data-suggest]").forEach(b=>b.onclick=()=>{location.href="/product/"+b.dataset.suggest})}}searchTimer=setTimeout(()=>{if(!isProductPage())renderProducts()},160)});document.addEventListener("click",e=>{if(!e.target.closest(".search")){const box=$("#searchSuggest");if(box)box.hidden=true}});
+$("#searchForm").addEventListener("submit",e=>{e.preventDefault();saveSearch($("#searchInput").value);closeSuggest();if(isProductPage()){location.href="/?q="+encodeURIComponent($("#searchInput").value.trim());return}renderProducts();$("#products").scrollIntoView({behavior:"smooth"})});
+// Rich search suggestion popup (Apple Gadgets-style)
+let searchTimer,suggestIndex=-1,suggestHits=[];
+const POPULAR_SEARCHES=["Power Bank","Smart Watch","Earbuds","Charger","Awei","Anker"];
+function recentSearches(){try{const r=JSON.parse(localStorage.getItem("gh-searches")||"[]");return Array.isArray(r)?r.slice(0,5):[]}catch(_){return[]}}
+function saveSearch(q){q=String(q||"").trim();if(q.length<2)return;const r=[q,...recentSearches().filter(x=>x.toLowerCase()!==q.toLowerCase())].slice(0,5);localStorage.setItem("gh-searches",JSON.stringify(r))}
+function highlight(text,q){const t=String(text||"");const i=t.toLowerCase().indexOf(q);if(i<0||!q)return safe(t);return safe(t.slice(0,i))+"<mark>"+safe(t.slice(i,i+q.length))+"</mark>"+safe(t.slice(i+q.length))}
+function closeSuggest(){const box=$("#searchSuggest"),inp=$("#searchInput");if(box)box.hidden=true;if(inp){inp.setAttribute("aria-expanded","false");inp.removeAttribute("aria-activedescendant")}suggestIndex=-1}
+function openSuggest(html){const box=$("#searchSuggest"),inp=$("#searchInput");if(!box)return;box.innerHTML=html;box.hidden=false;inp.setAttribute("aria-expanded","true")}
+function renderSuggest(){
+ const inp=$("#searchInput"),q=inp.value.trim().toLowerCase();suggestIndex=-1;
+ if(q.length<2){const rec=recentSearches();suggestHits=[];
+   openSuggest((rec.length?'<p class="suggest-head">Recent searches</p><div class="suggest-chips">'+rec.map(r=>`<button type="button" class="suggest-chip" data-term="${safe(r)}">${safe(r)}</button>`).join("")+"</div>":"")+'<p class="suggest-head">Popular searches</p><div class="suggest-chips">'+POPULAR_SEARCHES.map(r=>`<button type="button" class="suggest-chip" data-term="${safe(r)}">${safe(r)}</button>`).join("")+"</div>");
+ }else{
+   const scored=products.map(p=>{const name=p.name.toLowerCase(),hay=(p.name+" "+(p.brand||"")+" "+normCategory(p.category)).toLowerCase();let sc=-1;if(name.startsWith(q))sc=0;else if(name.includes(q))sc=1;else if(hay.includes(q))sc=2;return{p,sc}}).filter(x=>x.sc>=0).sort((a,b)=>a.sc-b.sc||Number(a.p.price)-Number(b.p.price));
+   suggestHits=scored.slice(0,7).map(x=>x.p);
+   openSuggest(suggestHits.length?suggestHits.map((p,i)=>`<button type="button" role="option" id="suggest-${i}" data-suggest="${safe(slugify(p.name))}"><img src="${safe(productImage(p))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/placeholder.svg'"><span class="suggest-main"><b>${highlight(p.name,q)}</b><small>${safe(p.brand||"")} · ${safe(normCategory(p.category))} · ${Number(p.stock)>0?"In stock":"Out of stock"}</small></span><span class="suggest-price">${money(p.price)}</span></button>`).join("")+`<button type="button" class="suggest-all" data-viewall="1">View all ${scored.length} result${scored.length===1?"":"s"} for “${safe(inp.value.trim())}” →</button>`:'<p class="suggest-empty">No matches yet. Try a brand or category.</p>');
+ }
+ const box=$("#searchSuggest");
+ box.querySelectorAll("[data-suggest]").forEach(b=>b.onclick=()=>{saveSearch($("#searchInput").value);location.href="/product/"+b.dataset.suggest});
+ box.querySelectorAll("[data-term]").forEach(b=>b.onclick=()=>{inp.value=b.dataset.term;saveSearch(b.dataset.term);closeSuggest();if(isProductPage())location.href="/?q="+encodeURIComponent(b.dataset.term);else{renderProducts();$("#products").scrollIntoView({behavior:"smooth"})}});
+ const va=box.querySelector("[data-viewall]");if(va)va.onclick=()=>{saveSearch(inp.value);closeSuggest();if(isProductPage())location.href="/?q="+encodeURIComponent(inp.value.trim());else{renderProducts();$("#products").scrollIntoView({behavior:"smooth"})}};
+}
+$("#searchInput").addEventListener("focus",renderSuggest);
+$("#searchInput").addEventListener("input",e=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{renderSuggest();if(!isProductPage())renderProducts()},140)});
+$("#searchInput").addEventListener("keydown",e=>{
+ const box=$("#searchSuggest");if(!box||box.hidden)return;
+ if(e.key==="Escape"){closeSuggest();return}
+ if(e.key!=="ArrowDown"&&e.key!=="ArrowUp"&&e.key!=="Enter")return;
+ const items=[...box.querySelectorAll("[data-suggest]")];if(!items.length)return;
+ if(e.key==="Enter"&&suggestIndex>=0){e.preventDefault();items[suggestIndex].click();return}
+ if(e.key==="Enter")return;
+ e.preventDefault();suggestIndex=e.key==="ArrowDown"?Math.min(items.length-1,suggestIndex+1):Math.max(0,suggestIndex-1);
+ items.forEach((b,i)=>b.classList.toggle("active",i===suggestIndex));
+ $("#searchInput").setAttribute("aria-activedescendant","suggest-"+suggestIndex);
+ items[suggestIndex].scrollIntoView({block:"nearest"});
+});
+document.addEventListener("click",e=>{if(!e.target.closest(".search"))closeSuggest()});
+// Account label + checkout prefill from saved profile / Supabase session
+(async function initAccount(){
+ try{const prof=JSON.parse(localStorage.getItem("gh-profile")||"null");
+  const fill=(name,val)=>{const el=document.querySelector(`#checkoutForm [name="${name}"]`);if(el&&val&&!el.value)el.value=val};
+  if(prof){fill("customer_name",prof.name);fill("phone",prof.phone);fill("address",prof.address);fill("email",prof.email)}
+  if(supabase){const {data:{session}}=await supabase.auth.getSession();
+   if(session?.user){const link=$("#accountLink");if(link)link.textContent="My account";
+    const m=session.user.user_metadata||{};fill("email",session.user.email);fill("customer_name",m.full_name);fill("phone",m.phone);fill("address",m.address);
+    if(m.delivery_area)setArea(m.delivery_area);}}
+ }catch(_){}
+})();
 $("#cartArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutOpen").onclick=()=>{if(!cart.length){toast("Your cart is empty");return}closeCart();$("#checkoutDialog").showModal()};
 $("#checkoutClose").onclick=()=>$("#checkoutDialog").close();
 $("#checkoutForm").addEventListener("submit",async e=>{
@@ -227,8 +274,8 @@ $("#checkoutForm").addEventListener("submit",async e=>{
     if(error)throw error;
     const row=Array.isArray(data)?data[0]:data;
     if(!row?.order_number)throw new Error("Order could not be confirmed.");
-    cart=[];saveCart();e.currentTarget.reset();
-    msg.textContent=`Order received! Reference: ${row.order_number}. Subtotal ${money(row.subtotal)} + delivery ${money(row.delivery_charge)} (${areaLabel()}) = Total ${money(row.total)} — Cash on Delivery. We will call/WhatsApp ${phone} to confirm.`;
+    localStorage.setItem("gh-profile",JSON.stringify({name,phone,address:addressRaw,email}));cart=[];saveCart();e.currentTarget.reset();
+    msg.textContent=`Order received! Reference: ${row.order_number}. Subtotal ${money(row.subtotal)} + delivery ${money(row.delivery_charge)} (${areaLabel()}) = Total ${money(row.total)} — Cash on Delivery. We will call/WhatsApp ${phone} to confirm. Track it anytime at gadgethobe.com/account with your order number + phone.`;
     toast(`Order received! Reference: ${row.order_number}`);
   }catch(err){console.warn("Checkout:",err);fail("Could not submit your order. Please try again.")}
   finally{btn.disabled=false;btn.textContent="Place order →"}
