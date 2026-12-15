@@ -18,7 +18,7 @@ const safe = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&l
 const PRODUCT_IMAGES = window.GADGETHOBE_PRODUCT_IMAGES || {};
 const PLACEHOLDER = "/placeholder.svg";
 function productImage(p, color){ const e=PRODUCT_IMAGES[p.name]; if(color && e?.colors?.[color]) return e.colors[color]; if(e?.default) return e.default; return PLACEHOLDER; }
-let detailColor = "";
+let detailColor = "", detailQty = 1;
 function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2400)}
 async function loadProducts(){
   // Only approved catalog products may show. Old sample/seed rows in the DB
@@ -52,7 +52,7 @@ function renderProducts(){
   else if(sortMode==="price-high")shown=[...shown].sort((a,b)=>Number(b.price)-Number(a.price));
   else if(sortMode==="name")shown=[...shown].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
   $("#resultCount").textContent=`${shown.length} product${shown.length===1?"":"s"} found${category!=="All"?" in "+category:""}`;
-  $("#productGrid").innerHTML=shown.map(p=>{const cat=normCategory(p.category),out=Number(p.stock)<=0;return `<article class="product-card" data-detail="${safe(p.id)}" tabindex="0" role="button" aria-label="View ${safe(p.name)}"><div class="product-image"><img src="${safe(productImage(p))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/placeholder.svg'">${p.badge?`<span class="product-badge">${safe(p.badge)}</span>`:""}</div><div class="product-info"><span class="product-category">${safe(cat)}</span><h3>${safe(p.name)}</h3>${p.brand?`<p class="product-brand">${safe(p.brand)}</p>`:""}<p class="product-desc">${safe(p.description||"Explore this gadget at GadgetHobe.")}</p><p class="stock-line ${out?"out":"in"}">${out?"Out of stock":"In stock"}${p.warranty?" · "+safe(p.warranty):""}</p><div class="product-bottom"><span class="price">${money(p.price)}</span><button class="add-button" data-add="${safe(p.id)}" ${out?"disabled":""}>${out?"Out of stock":"+ Add"}</button></div></div></article>`}).join("") || `<p class="empty-state">No products found. Try another search or category.</p>`;
+  $("#productGrid").innerHTML=shown.map(p=>{const cat=normCategory(p.category),out=Number(p.stock)<=0;return `<article class="product-card" data-detail="${safe(p.id)}" tabindex="0" role="button" aria-label="View ${safe(p.name)}"><div class="product-image"><img src="${safe(productImage(p))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/placeholder.svg'">${p.badge?`<span class="product-badge">${safe(p.badge)}</span>`:""}</div><div class="product-info"><span class="product-category">${safe(cat)}</span><h3>${safe(p.name)}</h3>${p.brand?`<p class="product-brand">${safe(p.brand)}</p>`:""}<p class="product-desc">${safe(p.description||"Explore this gadget at GadgetHobe.")}</p><p class="stock-line ${out?"out":"in"}">${out?"Out of stock":"In stock"}${p.warranty?" · "+safe(p.warranty):""}</p><div class="product-bottom"><span class="price">${money(p.price)}</span><button class="add-button" data-add="${safe(p.id)}" ${out?"disabled":""}>${out?"Out of stock":"+ Add"}</button></div></div></article>`}).join("") || `<p class="empty-state">${category!=="All"&&!q?safe(category)+" products are coming soon. Please check Power Bank or All gadgets for available items.":"No products found. Try another search or category."}</p>`;
 }
 function setCategory(next){
   category=next;
@@ -68,11 +68,24 @@ function openDetail(id){
   const dc=$("#detailColors");
   if(dc){dc.innerHTML=(p.colors&&p.colors.length)?`<span class="color-label">Color: <b id="detailColorName">${safe(detailColor)}</b></span><div class="color-options">${p.colors.map(c=>`<button type="button" class="color-chip${c===detailColor?" active":""}" data-color="${safe(c)}">${safe(c)}</button>`).join("")}</div>`:"";
   dc.querySelectorAll("[data-color]").forEach(b=>b.onclick=()=>{detailColor=b.dataset.color;dc.querySelectorAll(".color-chip").forEach(x=>x.classList.toggle("active",x===b));const n=$("#detailColorName");if(n)n.textContent=detailColor;$("#detailImage").innerHTML=`<img src="${safe(productImage(p,detailColor))}" alt="" onerror="this.onerror=null;this.src='/placeholder.svg'">`;});}
-  $("#detailBrand").textContent=p.brand||"";$("#detailDesc").textContent=p.description||"Explore this gadget at GadgetHobe.";
+  $("#detailBrand").textContent=p.brand||"";
+  const desc=String(p.description||"Explore this gadget at GadgetHobe.");
+  const parts=desc.split(/\.\s+/).map(s=>s.trim()).filter(Boolean);
+  const intro=parts.length?parts[0]+".":""; const specRows=[];
+  for(const part of parts.slice(1)){const m=part.match(/^([^:]{2,40}):\s*(.+)$/);if(m)specRows.push([m[1],m[2].replace(/\.$/,"")]);else specRows.push(["Details",part.replace(/\.$/,"")]);}
+  if(p.category)specRows.unshift(["Category",cat]);
+  if(p.brand)specRows.splice(1,0,["Brand",p.brand]);
+  if(p.colors?.length)specRows.push(["Colors",p.colors.join(", ")]);
+  if(p.warranty)specRows.push(["Warranty",p.warranty]);
+  $("#detailDesc").textContent=intro||desc;
+  const sp=$("#detailSpecs"); if(sp)sp.innerHTML=specRows.map(r=>`<div class="spec-row"><span>${safe(r[0])}</span><b>${safe(r[1])}</b></div>`).join("");
+  detailQty=1; const qv=$("#qtyValue"); if(qv)qv.textContent="1";
   $("#detailMeta").innerHTML=`<span class="stock-line ${out?"out":"in"}">${out?"Out of stock":"In stock"}</span>${p.warranty?`<span>${safe(p.warranty)}</span>`:""}<span>Cash on Delivery</span>`;
   $("#detailPrice").textContent=money(p.price);
-  const b=$("#detailAdd");b.disabled=out;b.textContent=out?"Out of stock":"+ Add to cart";
-  $("#productDialog").showModal();
+  const b=$("#detailAdd");b.disabled=out;b.textContent=out?"Out of stock":"Add to cart";
+  const buy=$("#detailBuy"); if(buy){buy.disabled=out;buy.textContent=out?"Out of stock":"Buy now — COD";}
+  const dlg=$("#productDialog"); try{if(!dlg.open)dlg.showModal();}catch(_){dlg.setAttribute("open","");}
+  dlg.scrollTop=0;
 }
 function saveCart(){localStorage.setItem("gh-cart",JSON.stringify(cart));renderCart()}
 function cartTotal(){return cart.reduce((s,i)=>s+i.price*i.qty,0)}
@@ -82,11 +95,15 @@ function renderCart(){
 }
 function openCart(){ $("#cartDrawer").classList.add("open");$("#overlay").classList.add("show") }
 function closeCart(){ $("#cartDrawer").classList.remove("open");$("#overlay").classList.remove("show") }
-function addToCart(id,color){const p=products.find(x=>String(x.id)===String(id));if(!p||Number(p.stock)<=0)return;const c=color||((p.colors&&p.colors[0])||"");const found=cart.find(x=>String(x.id)===String(p.id)&&(x.color||"")===c);if(found)found.qty++;else cart.push({id:p.id,name:p.name,color:c,price:Number(p.price),qty:1});saveCart();toast("Added to your cart")}
+function addToCart(id,color,qty=1){const p=products.find(x=>String(x.id)===String(id));if(!p||Number(p.stock)<=0)return;const c=color||((p.colors&&p.colors[0])||"");const found=cart.find(x=>String(x.id)===String(p.id)&&(x.color||"")===c);if(found)found.qty+=qty;else cart.push({id:p.id,name:p.name,color:c,price:Number(p.price),qty});saveCart();toast("Added to your cart")}
 $("#productGrid").addEventListener("click",e=>{const b=e.target.closest("[data-add]");if(b){addToCart(b.dataset.add);return}const card=e.target.closest("[data-detail]");if(card)openDetail(card.dataset.detail)});
 $("#productGrid").addEventListener("keydown",e=>{if(e.key!=="Enter")return;const card=e.target.closest("[data-detail]");if(card)openDetail(card.dataset.detail)});
 $("#detailClose").onclick=()=>$("#productDialog").close();
-$("#detailAdd").onclick=()=>{addToCart(detailId,detailColor);$("#productDialog").close();openCart()};
+$("#detailAdd").onclick=()=>{addToCart(detailId,detailColor,detailQty);$("#productDialog").close();openCart()};
+$("#detailBuy") && ($("#detailBuy").onclick=()=>{addToCart(detailId,detailColor,detailQty);$("#productDialog").close();if(cart.length)$("#checkoutDialog").showModal();});
+$("#qtyMinus") && ($("#qtyMinus").onclick=()=>{detailQty=Math.max(1,detailQty-1);$("#qtyValue").textContent=detailQty});
+$("#qtyPlus") && ($("#qtyPlus").onclick=()=>{detailQty=Math.min(20,detailQty+1);$("#qtyValue").textContent=detailQty});
+$("#productDialog").addEventListener("click",e=>{if(e.target.id==="productDialog")e.target.close()});
 $("#cartItems").addEventListener("click",e=>{const b=e.target.closest("[data-qty]");if(!b)return;const item=cart.find(x=>String(x.id)===b.dataset.qty&&(x.color||"")===(b.dataset.color||""));if(!item)return;item.qty+=Number(b.dataset.delta);if(item.qty<=0)cart=cart.filter(x=>x!==item);saveCart()});
 $("#cartOpen").onclick=openCart;$("#cartClose").onclick=closeCart;$("#overlay").onclick=()=>{closeCart();closeMenu()};
 function pickCategory(e){const b=e.target.closest("[data-category]");if(!b)return;setCategory(b.dataset.category);closeMenu();$("#products").scrollIntoView({behavior:"smooth"})}
