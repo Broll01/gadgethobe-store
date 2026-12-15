@@ -47,16 +47,34 @@ $("#checkoutOpen").onclick=()=>{if(!cart.length){toast("Your cart is empty");ret
 $("#checkoutClose").onclick=()=>$("#checkoutDialog").close();
 $("#checkoutForm").addEventListener("submit",async e=>{
   e.preventDefault();const btn=$("#placeOrderButton"),msg=$("#checkoutMessage");msg.textContent="";
+  const fail=t=>{msg.textContent=t+" If the problem continues, email hello@gadgethobe.com and we will help you place your order."};
   if(!cart.length){msg.textContent="Your cart is empty.";return}
   if(cart.some(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-"))){msg.textContent="Online ordering for these items is not open yet. Please email hello@gadgethobe.com and we will help you place your order.";return}
-  const form=new FormData(e.currentTarget),payload={customer_name:form.get("customer_name"),phone:form.get("phone"),address:form.get("address"),email:form.get("email"),payment_method:form.get("payment_method"),items:cart.map(i=>({product_id:i.id,quantity:i.qty}))};
+  const form=new FormData(e.currentTarget);
+  const name=String(form.get("customer_name")||"").trim(),phone=String(form.get("phone")||"").trim(),address=String(form.get("address")||"").trim(),email=String(form.get("email")||"").trim();
+  if(name.length<2){fail("Please enter your full name.");return}
+  if(!/^01\d{9}$/.test(phone)){fail("Please enter a valid Bangladesh phone number (01XXXXXXXXX).");return}
+  if(address.length<8){fail("Please enter your full delivery address.");return}
+  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){fail("Please check your email address.");return}
+  if(!supabase){fail("Ordering is temporarily unavailable.");return}
   btn.disabled=true;btn.textContent="Submitting...";
   try{
-    const response=await fetch("/.netlify/functions/create-order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-    const result=await response.json();if(!response.ok)throw new Error(result.error||"Could not submit order");
-    if(payload.payment_method==="online"){if(!result.gatewayUrl)throw new Error("Online payment is not configured yet.");location.href=result.gatewayUrl;return}
-    cart=[];saveCart();$("#checkoutDialog").close();e.currentTarget.reset();toast(`Order received! Reference: ${result.orderNumber}`);
-  }catch(err){msg.textContent=err.message}
+    const ids=[...new Set(cart.map(i=>String(i.id)))];
+    const {data:fresh,error:pErr}=await supabase.from("products").select("id,name,price,stock,active").in("id",ids);
+    if(pErr)throw pErr;
+    if(!fresh||fresh.length!==ids.length)throw new Error("One or more products are unavailable.");
+    let total=0;
+    for(const i of cart){const p=fresh.find(x=>String(x.id)===String(i.id));const qty=Math.max(1,Math.min(20,Number(i.qty)||1));if(!p.active||Number(p.stock)<qty)throw new Error(`Insufficient stock for ${p.name}.`);total+=Number(p.price)*qty}
+    if(total<=0||total>1000000)throw new Error("Invalid order total.");
+    $("#checkoutTotal").textContent=money(total);
+    const {data,error}=await supabase.rpc("create_cod_order",{p_customer_name:name,p_phone:phone,p_address:address,p_email:email,p_items:cart.map(i=>({product_id:i.id,quantity:Math.max(1,Math.min(20,Number(i.qty)||1))}))});
+    if(error)throw error;
+    const row=Array.isArray(data)?data[0]:data;
+    if(!row?.order_number)throw new Error("Order could not be confirmed.");
+    cart=[];saveCart();e.currentTarget.reset();
+    msg.textContent=`Order received! Reference: ${row.order_number}. Total ${money(row.total)} — Cash on Delivery. We will call ${phone} to confirm.`;
+    toast(`Order received! Reference: ${row.order_number}`);
+  }catch(err){console.warn("Checkout:",err);fail("Could not submit your order. Please try again.")}
   finally{btn.disabled=false;btn.textContent="Place order →"}
 });
 $("#year").textContent=new Date().getFullYear();renderCart();loadProducts();

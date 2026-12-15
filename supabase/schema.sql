@@ -65,3 +65,6 @@ create policy "Admin updates orders" on public.orders for update using (public.i
 -- If no profile row exists, insert one:
 -- insert into public.profiles (id, role) values ('ADMIN_USER_UUID', 'admin')
 -- on conflict (id) do update set role='admin';
+
+-- COD checkout RPC: run supabase/create-cod-order.sql (create_cod_order) so the
+-- Cloudflare site can create orders without opening public insert on orders.
