@@ -251,7 +251,10 @@ document.addEventListener("click",e=>{if(!e.target.closest(".search"))closeSugge
  }catch(_){}
 })();
 $("#cartArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutOpen").onclick=()=>{if(!cart.length){toast("Your cart is empty");return}closeCart();renderCart();$("#checkoutDialog").showModal()};
-$("#checkoutClose").onclick=()=>$("#checkoutDialog").close();
+function resetCheckoutState(){const b=$("#placeOrderButton");if(b){b.disabled=false;b.textContent="Place order →"}const a=$("#orderSuccessActions");if(a){a.hidden=true;a.style.display="none"}const m=$("#checkoutMessage");if(m){m.textContent="";m.style.color=""}}
+$("#checkoutClose").onclick=()=>{$("#checkoutDialog").close();resetCheckoutState()};
+$("#continueShoppingButton")?.addEventListener("click",()=>{$("#checkoutDialog").close();resetCheckoutState()});
+$("#checkoutDialog")?.addEventListener("close",resetCheckoutState);
 let checkoutBusy=false;
 $("#checkoutForm").addEventListener("submit",async e=>{
   e.preventDefault();if(checkoutBusy)return;const formEl=e.currentTarget;const btn=$("#placeOrderButton"),msg=$("#checkoutMessage");msg.textContent="";msg.style.color="";
@@ -265,7 +268,7 @@ $("#checkoutForm").addEventListener("submit",async e=>{
   if(addressRaw.length<8){fail("Please enter your full delivery address.");return}
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){fail("Please check your email address.");return}
   if(!supabase){fail("Ordering is temporarily unavailable.");return}
-  checkoutBusy=true;btn.disabled=true;btn.textContent="Submitting...";
+  let orderPlaced=false;checkoutBusy=true;btn.disabled=true;btn.textContent="Submitting...";
   try{
     if(cart.some(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-"))){
       const names=[...new Set(cart.filter(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-")).map(i=>i.name))];
@@ -291,9 +294,10 @@ $("#checkoutForm").addEventListener("submit",async e=>{
     cart=[];saveCart();
     const ct=$("#checkoutTotal");if(ct)ct.textContent=money(conf.total);const cs3=$("#checkoutSubtotal");if(cs3)cs3.textContent=money(conf.subtotal);const cd3=$("#checkoutDelivery");if(cd3)cd3.textContent=money(conf.delivery_charge);
     try{formEl?.reset()}catch(_){}
+    orderPlaced=true;btn.disabled=true;btn.textContent="Order placed ✓";const sa=$("#orderSuccessActions");if(sa){sa.hidden=false;sa.style.display="flex"}
     toast(`Order received! Reference: ${conf.order_number}`);
   }catch(err){console.warn("Checkout:",err);fail(err?.message?`Could not submit your order: ${err.message}`:"Could not submit your order. Please try again.")}
-  finally{checkoutBusy=false;btn.disabled=false;btn.textContent="Place order →"}
+  finally{checkoutBusy=false;if(!orderPlaced){btn.disabled=false;btn.textContent="Place order →"}}
 });
 $("#year").textContent=new Date().getFullYear();
 (function initQuery(){const q=new URLSearchParams(location.search);if(q.get("q"))$("#searchInput").value=q.get("q");if(q.get("category"))category=q.get("category");document.querySelectorAll("[data-category]").forEach(x=>x.classList.toggle("active",x.dataset.category===category));})();
