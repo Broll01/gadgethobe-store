@@ -3,7 +3,7 @@
    Static assets: cache-first (URLs are versioned, e.g. style.css?v=20261215r).
    API / cross-origin: never cached. */
 const CACHE = "gadgethobe-shell-v20261215r";
-const SHELL = ["/offline.html", "/manifest.webmanifest", "/favicon.svg", "/logo.svg",
+const SHELL = ["/offline", "/manifest.webmanifest", "/favicon.svg", "/logo.svg",
   "/placeholder.svg", "/icon-192.svg", "/icon-512.svg",
   "/style.css?v=20261215r"];
 self.addEventListener("install", e => {
@@ -20,7 +20,7 @@ self.addEventListener("fetch", e => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // Supabase/fonts: network only
   if (req.mode === "navigate") {
-    e.respondWith(fetch(req).catch(() => caches.match("/offline.html")));
+    e.respondWith(fetch(req).catch(() => caches.match("/offline")));
     return;
   }
   const isStatic = /\.(?:css|js|svg|png|jpg|jpeg|webp|ico|webmanifest|woff2?)$/.test(url.pathname);
