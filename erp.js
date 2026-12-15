@@ -7,19 +7,28 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const money = n => "৳" + Number(n || 0).toLocaleString("en-BD");
 
 const STATUSES = [
-  ["pending",   "Payment Pending"],
-  ["confirmed", "Confirmed Order"],
-  ["processing","Processing"],
-  ["shipped",   "Delivery in Progress"],
-  ["delivered", "Delivered"],
-  ["cancelled", "Cancelled"],
+  ["payment-received", "Payment Received"],
+  ["pending",          "Payment Pending"],
+  ["cancelled",        "Cancelled"],
+  ["shipped",          "Delivery in Progress"],
+  ["product-in-shop",  "Product in Shop"],
+  ["confirmed",        "Confirmed Order"],
+  ["refund-request",   "Refund Request"],
+  ["pending-refund",   "Pending Refund"],
+  ["non-refundable",   "Non Refundable"],
+  ["refunded",         "Refunded"],
+  ["returned",         "Returned"],
+  ["delivered",        "Delivered"],
+  ["processing",       "Processing"],
 ];
+// Filter radios: exact labels/order from reference; Processing stays in detail/bulk only.
+const FILTER_STATUSES = STATUSES.filter(([v]) => v !== "processing");
 const STATUS_LABEL = Object.fromEntries(STATUSES);
 const SUB_STATUSES = ["", "Customer Confirmation", "Delivery Issue", "Duplicate Order", "Fake Order",
   "Network Issue", "No Answer", "Price Issue", "Stock Out", "Test Order"];
 
 const BASE_COLS = "id,order_number,customer_name,phone,address,email,items,subtotal,delivery_area,delivery_charge,total,payment_method,payment_status,status,created_at";
-const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to";
+const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code";
 
 let user = null;
 let erpColsOk = true;          // false if migration not run yet
@@ -106,6 +115,7 @@ function showApp() {
   $("#userAvatar").textContent = (name[0] || "A").toUpperCase();
   buildStatusRadios();
   fillStatusSelects();
+  loadStaff();
   loadCounts();
   loadOrders();
 }
@@ -132,12 +142,12 @@ scrim.onclick = () => { sidebar.classList.remove("open"); scrim.classList.remove
 function buildStatusRadios() {
   const wrap = $("#statusRadios");
   wrap.querySelectorAll(".radio-chip").forEach(el => el.remove());
-  const all = [["all", "All"], ...STATUSES];
+  const all = [["all", "All"], ...FILTER_STATUSES];
   for (const [value, label] of all) {
     const chip = document.createElement("label");
     chip.className = "radio-chip";
     chip.innerHTML = `<input type="radio" name="statusFilter" value="${value}" ${value === "all" ? "checked" : ""}>
-      <span>${esc(label)} <span class="count" data-count="${value}">–</span></span>`;
+      ${esc(label)} <span class="count" data-count="${value}">(–)</span>`;
     chip.querySelector("input").addEventListener("change", () => { page = 1; loadOrders(); });
     wrap.appendChild(chip);
   }
@@ -146,40 +156,60 @@ function buildStatusRadios() {
 function renderCounts() {
   document.querySelectorAll("[data-count]").forEach(el => {
     const v = counts[el.dataset.count];
-    el.textContent = v == null ? "–" : v.toLocaleString("en-BD");
+    el.textContent = v == null ? "(–)" : `(${v.toLocaleString("en-BD")})`;
   });
 }
 async function loadCounts() {
   counts = {};
-  let total = 0;
-  await Promise.all(STATUSES.map(async ([status]) => {
+  const jobs = FILTER_STATUSES.map(async ([status]) => {
     const { count, error } = await db.from("orders")
       .select("id", { count: "exact", head: true }).eq("status", status);
     counts[status] = error ? null : (count || 0);
-    if (!error) total += count || 0;
-  }));
-  counts.all = total;
+  });
+  jobs.push((async () => {
+    const { count, error } = await db.from("orders")
+      .select("id", { count: "exact", head: true });
+    counts.all = error ? null : (count || 0);
+  })());
+  await Promise.all(jobs);
   renderCounts();
+}
+async function loadStaff() {
+  if (!erpColsOk) return;
+  const { data, error } = await db.from("orders")
+    .select("assigned_to").not("assigned_to", "is", null).limit(1000);
+  if (error) return;
+  const names = [...new Set((data || []).map(r => (r.assigned_to || "").trim()).filter(Boolean))].sort();
+  const sel = $("#fStaff"), cur = sel.value;
+  sel.innerHTML = '<option value="">Select Staff</option>' +
+    names.map(n => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
 }
 function statusFilterValue() {
   return document.querySelector('input[name="statusFilter"]:checked')?.value || "all";
 }
 function applyFilters(q) {
-  const info = $("#fInfo").value.trim();
-  const contact = $("#fContact").value.trim();
-  const orderId = $("#fOrderId").value.trim();
-  const staff = $("#fStaff").value.trim();
+  const clean = v => v.replace(/[%_,()]/g, "");
+  const info = clean($("#fInfo").value.trim());
+  const contact = clean($("#fContact").value.trim());
+  const orderId = clean($("#fOrderId").value.trim());
+  const serial = clean($("#fSerial").value.trim());
+  const staff = $("#fStaff").value;
+  const source = $("#fSource").value, concern = $("#fConcern").value;
   const from = $("#fFrom").value, to = $("#fTo").value;
-  const payment = $("#fPayment").value, area = $("#fArea").value;
   const status = statusFilterValue();
 
   if (status !== "all") q = q.eq("status", status);
   if (orderId) q = q.ilike("order_number", `%${orderId}%`);
   if (contact) q = q.ilike("phone", `%${contact}%`);
-  if (info) q = q.or(`customer_name.ilike.%${info.replace(/[%_,()]/g, "")}%,email.ilike.%${info.replace(/[%_,()]/g, "")}%`);
-  if (staff && erpColsOk) q = q.ilike("assigned_to", `%${staff}%`);
-  if (payment !== "all") q = q.ilike("payment_method", `%${payment}%`);
-  if (area !== "all") q = q.eq("delivery_area", area);
+  if (info) q = q.or(`customer_name.ilike.%${info}%,email.ilike.%${info}%`);
+  if (erpColsOk) {
+    if (serial) q = q.ilike("serial_code", `%${serial}%`);
+    if (staff) q = q.eq("assigned_to", staff);
+    if (source) q = q.eq("order_source", source);
+    if (concern) q = q.eq("order_concern", concern);
+  } else if (serial || staff || source || concern) {
+    toast("Serial/Source/Concern/Staff filter column not added yet — run the ERP SQL migration.", true);
+  }
   if (from) q = q.gte("created_at", from + "T00:00:00");
   if (to) q = q.lte("created_at", to + "T23:59:59");
   return q;
@@ -192,6 +222,7 @@ $("#resetBtn").onclick = () => {
   page = 1;
   loadOrders();
 };
+$("#reloadBtn").onclick = () => { loadStaff(); loadCounts(); loadOrders(); };
 $("#pageSize").addEventListener("change", e => { pageSize = Number(e.target.value); page = 1; loadOrders(); });
 
 /* ---------------- Order list ---------------- */
@@ -215,7 +246,7 @@ async function loadOrders() {
   );
 
   let { data, count, error } = await run(erpColsOk ? ERP_COLS : BASE_COLS);
-  if (error && erpColsOk && /sub_status|order_notes|assigned_to|column/i.test(error.message)) {
+  if (error && erpColsOk && /sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|column/i.test(error.message)) {
     erpColsOk = false;
     $("#schemaBanner").classList.add("show");
     ({ data, count, error } = await run(BASE_COLS));
@@ -368,7 +399,7 @@ async function updateOrder(id, { status, sub_status, note, assigned_to }) {
   }
   const { error } = await db.from("orders").update(patch).eq("id", id);
   if (error) {
-    if (/sub_status|order_notes|assigned_to|column/i.test(error.message)) {
+    if (/sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|column/i.test(error.message)) {
       erpColsOk = false;
       $("#schemaBanner").classList.add("show");
       const retry = await db.from("orders").update({ status }).eq("id", id);
@@ -466,6 +497,9 @@ function renderDetail(o) {
     ["Payment Status", isPaid(o) ? "Paid" : "Unpaid"],
     ["Order Status", STATUS_LABEL[o.status] || o.status],
     ["Sub-status", o.sub_status || "None"],
+    ["Order Source", o.order_source || "—"],
+    ["Order Concern", o.order_concern || "—"],
+    ["Serial Code", o.serial_code || "—"],
   ].map(([k, v]) => `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join("");
 
   $("#dAssigned").value = o.assigned_to || "";
