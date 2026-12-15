@@ -2,140 +2,398 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gadgethobe ERP — Order Management</title>
-<link rel="icon" href="favicon.svg">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
-:root{--green:#77C232;--navy:#0d2137;--navy2:#14304f;--bg:#f2f5f8;--card:#fff;--line:#dbe3ea;--muted:#63798c;--red:#d64545;--amber:#e8a13a}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:#16283a}
+:root{--green:#77C232;--green-dark:#5da323;--green-soft:#eef7e2;--navy:#101b2d;--ink:#1c2733;--muted:#6b7a8d;--line:#e5eaf0;--bg:#f4f6f9;--card:#fff;--red:#d64545;--radius:14px;--shadow:0 1px 3px rgba(16,27,45,.06),0 8px 24px rgba(16,27,45,.05)}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{font-family:"Segoe UI",system-ui,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+a{color:var(--green-dark);text-decoration:none}a:hover{text-decoration:underline}
+button{font-family:inherit;cursor:pointer}input,select,textarea{font-family:inherit;font-size:14px;color:var(--ink)}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:6px}
 .hidden{display:none!important}
-header{background:var(--navy);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-header .brand{font-weight:800;font-size:20px}header .brand span{color:var(--green)}
-header .spacer{flex:1}header .who{color:#b9cbdc;font-size:14px}
-button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px}
-button.primary{background:var(--green);border-color:var(--green);color:#0d2137;font-weight:700}
-button.ghost{background:transparent;color:#fff;border-color:#3a5876}
-main{max-width:1400px;margin:0 auto;padding:18px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
-#loginPanel{max-width:400px;margin:60px auto}
-#loginPanel label{display:block;margin:12px 0 4px;font-weight:600}
-input,select,textarea{font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff;width:100%}
-#loginPanel button{width:100%;margin-top:16px}
-.msg{color:var(--red);min-height:1.2em;margin-top:10px}
-#setupBanner{background:#fff4e0;border:1px solid var(--amber);border-radius:10px;padding:12px 16px;margin-bottom:14px}
-.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.tabs button{border-radius:999px;padding:8px 16px;font-weight:600}
-.tabs button.active{background:var(--navy);color:#fff;border-color:var(--navy)}
-.tabs .count{background:var(--green);color:#0d2137;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;margin-left:6px}
-.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:14px}
-.filters label{font-size:13px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px}
-.filters .grow{flex:1;min-width:220px}.filters input,.filters select{width:auto}
-.filters .grow input{width:100%}
-.tablewrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th{text-align:left;background:var(--navy);color:#fff;padding:10px;white-space:nowrap}
-td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
-tr:hover td{background:#f7faf2}
-small{color:var(--muted)}
-.tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
-.tag.pending{background:#fff0d6;color:#8a5a00}.tag.confirmed{background:#e2f0ff;color:#14508f}
-.tag.processing{background:#e8e4ff;color:#4630a8}.tag.shipped{background:#ffe8f3;color:#a1145c}
-.tag.delivered{background:#e2f5d2;color:#3d6b12}.tag.cancelled{background:#ffe0e0;color:#9c1c1c}
-.tag.returned{background:#e8e8e8;color:#444}
-.pager{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}
-.pager .spacer{flex:1}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
-@media(max-width:900px){.grid{grid-template-columns:1fr}}
-.field{margin-bottom:12px}.field label{display:block;font-weight:600;margin-bottom:4px}
-.timeline{list-style:none;margin:0;padding:0}
-.timeline li{border-left:3px solid var(--green);padding:8px 0 8px 14px;margin-left:6px;position:relative}
-.timeline li::before{content:"";position:absolute;left:-7px;top:14px;width:11px;height:11px;border-radius:50%;background:var(--green)}
-.timeline .when{color:var(--muted);font-size:13px}
-.viewtabs{display:flex;gap:8px;margin-bottom:14px}
-.viewtabs button.active{background:var(--green);border-color:var(--green);color:#0d2137;font-weight:700}
-h2{margin:0 0 14px}h3{margin:0 0 10px}
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(900px 500px at 20% -10%,#1d3a24 0%,transparent 60%),linear-gradient(160deg,var(--navy),#0b1420)}
+.login-card{width:100%;max-width:400px;background:var(--card);border-radius:20px;padding:36px 34px;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:rise .45s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.login-logo{display:flex;align-items:center;gap:12px}
+.mark{border-radius:12px;background:linear-gradient(145deg,var(--green),var(--green-dark));display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800}
+.login-logo .mark{width:44px;height:44px;font-size:19px}
+.login-logo h1{font-size:21px;margin:0;color:var(--navy)}.login-logo h1 span{color:var(--green-dark)}
+.login-sub{color:var(--muted);font-size:13px;margin:8px 0 24px}
+.field{margin-bottom:16px}.field label{display:block;font-size:12px;font-weight:700;color:var(--navy);margin-bottom:6px}
+.field input,.field select,.field textarea{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:#fbfcfe;transition:border-color .15s,box-shadow .15s}
+.field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(119,194,50,.18);background:#fff}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;border-radius:10px;padding:10px 18px;font-size:14px;font-weight:700;transition:background .15s,transform .1s,box-shadow .15s}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:var(--green);color:#fff}.btn-primary:hover{background:var(--green-dark);box-shadow:0 6px 16px rgba(119,194,50,.35)}
+.btn-ghost{background:#fff;border-color:var(--line);color:var(--navy)}.btn-ghost:hover{border-color:#c9d4e2;background:#f7fafc}
+.btn-block{width:100%}.btn:disabled{opacity:.6;cursor:not-allowed}
+.form-msg{font-size:13px;margin:12px 0 0;min-height:18px}.form-msg.error{color:var(--red)}.form-msg.ok{color:var(--green-dark)}
+.shell{display:flex;min-height:100vh}
+.sidebar{width:232px;flex:0 0 232px;background:linear-gradient(180deg,var(--navy),#0b1420);color:#c7d3e2;display:flex;flex-direction:column;position:fixed;inset:0 auto 0 0;z-index:40;transition:transform .25s ease}
+.sidebar .brand{display:flex;align-items:center;gap:11px;padding:20px 18px;border-bottom:1px solid rgba(255,255,255,.08)}
+.sidebar .brand .mark{width:38px;height:38px;font-size:16px;border-radius:10px}
+.sidebar .brand .name{color:#fff;font-weight:800;font-size:16px;line-height:1.15}.sidebar .brand .name span{color:var(--green)}
+.sidebar .brand .tag{font-size:10.5px;letter-spacing:1.6px;text-transform:uppercase;color:#7e90a8}
+.nav{padding:16px 12px;display:flex;flex-direction:column;gap:4px}
+.nav .nav-label{font-size:10.5px;letter-spacing:1.6px;text-transform:uppercase;color:#64788f;padding:8px 10px 4px}
+.nav a{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:#c7d3e2;font-weight:600;font-size:13.5px;transition:background .15s,color .15s}
+.nav a:hover{background:rgba(255,255,255,.06);color:#fff;text-decoration:none}
+.nav a.active{background:rgba(119,194,50,.16);color:#fff;box-shadow:inset 3px 0 0 var(--green)}
+.sidebar .foot{margin-top:auto;padding:16px 18px;border-top:1px solid rgba(255,255,255,.08);font-size:11.5px;color:#64788f}
+.scrim{display:none}
+.main{flex:1;min-width:0;margin-left:232px;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:12px 26px}
+.hamburger{display:none;border:1px solid var(--line);background:#fff;border-radius:9px;width:38px;height:38px;align-items:center;justify-content:center}
+.topbar .title{font-size:17px;font-weight:800;color:var(--navy)}.topbar .spacer{flex:1}
+.user-pill{display:flex;align-items:center;gap:10px;background:#f2f6ec;border:1px solid #ddeac9;border-radius:999px;padding:5px 14px 5px 6px}
+.user-pill .avatar{width:30px;height:30px;border-radius:50%;background:var(--green);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px}
+.user-pill .who{line-height:1.15}.user-pill .who b{display:block;font-size:12.5px;color:var(--navy)}.user-pill .who small{font-size:11px;color:var(--muted)}
+.content{padding:22px 26px 48px;max-width:1440px;width:100%;margin:0 auto;animation:fade .3s ease both}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.breadcrumb{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin-bottom:16px;flex-wrap:wrap}
+.breadcrumb b{color:var(--navy)}.breadcrumb .sep{color:#b7c2d0}
+.page-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.page-head h2{margin:0;font-size:22px;color:var(--navy)}.page-head .sub{color:var(--muted);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.filter-card{position:relative;padding:26px 22px 20px;margin-bottom:20px}
+.filter-card .float-label{position:absolute;top:-11px;left:18px;background:var(--navy);color:#fff;font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;padding:4px 12px;border-radius:999px}
+.filter-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 16px}
+.filter-grid .field{margin:0}.filter-grid .span2{grid-column:span 2}
+.date-range{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center}.date-range .dash{color:var(--muted)}
+.status-radios{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:16px;border-top:1px dashed var(--line)}
+.status-radios .sr-label{width:100%;font-size:12px;font-weight:700;color:var(--navy);margin-bottom:2px}
+.radio-chip{position:relative}.radio-chip input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.radio-chip span{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border:1px solid var(--line);border-radius:999px;font-size:13px;font-weight:600;color:var(--muted);background:#fbfcfe;transition:all .15s}
+.radio-chip .count{background:#edf1f6;color:var(--navy);border-radius:999px;font-size:11px;font-weight:800;padding:1px 8px}
+.radio-chip input:checked+span{background:var(--navy);border-color:var(--navy);color:#fff}
+.radio-chip input:checked+span .count{background:var(--green);color:#fff}
+.radio-chip input:focus-visible+span{outline:2px solid var(--green);outline-offset:2px}
+.filter-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+.bulk-bar{display:none;align-items:center;gap:10px;flex-wrap:wrap;background:var(--navy);color:#fff;border-radius:var(--radius);padding:12px 16px;margin-bottom:16px;box-shadow:var(--shadow);animation:fade .25s ease both}
+.bulk-bar.show{display:flex}.bulk-bar b{font-size:13.5px}
+.bulk-bar select,.bulk-bar input{padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff}
+.bulk-bar select option{color:var(--ink)}.bulk-bar input::placeholder{color:#9db0c6}
+.table-card{overflow:hidden}.table-scroll{overflow-x:auto}
+table.orders{width:100%;border-collapse:collapse;min-width:1080px}
+table.orders thead th{position:sticky;top:0;background:#f7f9fc;text-align:left;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);padding:13px 14px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:2}
+table.orders tbody td{padding:16px 14px;border-bottom:1px solid #eef2f6;vertical-align:top}
+table.orders tbody tr{transition:background .12s}
+table.orders tbody tr:hover{background:#f7fbf1}
+table.orders tbody tr.selected{background:var(--green-soft)}
+td .small{font-size:12px;color:var(--muted)}td .stack{display:block}
+.order-link{font-weight:800;color:var(--navy);font-size:14.5px}.order-link:hover{color:var(--green-dark)}
+.cust-name{font-weight:700;color:var(--navy)}.bill{font-weight:800;color:var(--navy);font-size:15px}
+.pay-pill{display:inline-block;margin-top:5px;font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;background:#edf1f6;color:var(--navy)}
+.pay-pill.paid{background:var(--green-soft);color:var(--green-dark)}.pay-pill.unpaid{background:#fdf1e0;color:#9a6414}
+.tag{display:inline-block;font-size:11.5px;font-weight:800;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.tag-pending{background:#fdf1e0;color:#9a6414}.tag-confirmed{background:#e3ecfd;color:#2b55b8}
+.tag-processing{background:#ece4fb;color:#5b3ea8}.tag-shipped{background:#dff2f7;color:#14657e}
+.tag-delivered{background:var(--green-soft);color:var(--green-dark)}.tag-cancelled{background:#fbe7e7;color:var(--red)}
+.sub-tag{display:block;margin-top:4px;font-size:11px;color:var(--muted)}
+input[type=checkbox].row-check{width:17px;height:17px;accent-color:var(--green);cursor:pointer}
+.details-btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;font-weight:700;font-size:13px;color:var(--navy);transition:all .15s;white-space:nowrap}
+.details-btn:hover{background:var(--green);border-color:var(--green);color:#fff}
+.pagination{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:15px 18px;border-top:1px solid var(--line)}
+.pagination .showing{color:var(--muted);font-size:13px}
+.pagination .pages{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.page-btn{min-width:36px;height:36px;padding:0 10px;border:1px solid var(--line);background:#fff;border-radius:9px;font-weight:700;color:var(--navy);transition:all .15s}
+.page-btn:hover:not(:disabled){border-color:var(--green);color:var(--green-dark)}
+.page-btn.current{background:var(--green);border-color:var(--green);color:#fff}
+.page-btn:disabled{opacity:.45;cursor:not-allowed}
+.page-size{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.page-size select{padding:8px;border:1px solid var(--line);border-radius:9px;background:#fff}
+.skel .bar{height:13px;border-radius:6px;background:linear-gradient(90deg,#edf1f6 25%,#f7fafc 50%,#edf1f6 75%);background-size:200% 100%;animation:shimmer 1.2s infinite}
+@keyframes shimmer{to{background-position:-200% 0}}
+.empty{padding:64px 24px;text-align:center;color:var(--muted)}
+.empty .art{font-size:44px;margin-bottom:10px}.empty h3{color:var(--navy);margin:0 0 6px;font-size:17px}
+.banner{display:none;background:#fdf6e3;border:1px solid #f0dfae;color:#7a5b12;border-radius:var(--radius);padding:13px 16px;margin-bottom:16px;font-size:13px}
+.banner.show{display:block}
+.spinner{width:16px;height:16px;border:2.5px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+.summary-strip{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:20px;overflow:hidden}
+.summary-strip .cell{padding:16px 20px;border-right:1px solid var(--line)}
+.summary-strip .cell:last-child{border-right:0}
+.summary-strip .k{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);font-weight:800;margin-bottom:4px}
+.summary-strip .v{font-size:16px;font-weight:800;color:var(--navy)}
+.detail-grid{display:grid;grid-template-columns:minmax(0,72fr) minmax(0,28fr);gap:20px;align-items:start}
+.detail-col{display:flex;flex-direction:column;gap:20px;min-width:0}
+.card-pad{padding:20px 22px}
+.card h3.card-title{margin:0 0 16px;font-size:15.5px;color:var(--navy);display:flex;align-items:center;gap:9px}
+.card h3.card-title .ico{width:30px;height:30px;border-radius:9px;background:var(--green-soft);display:inline-flex;align-items:center;justify-content:center;color:var(--green-dark);flex:0 0 auto}
+table.items{width:100%;border-collapse:collapse}
+table.items th{text-align:left;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);padding:9px 10px;border-bottom:1px solid var(--line)}
+table.items td{padding:12px 10px;border-bottom:1px solid #eef2f6;vertical-align:top}
+table.items th.num,table.items td.num{text-align:right;white-space:nowrap}
+.totals{margin-left:auto;width:min(340px,100%);padding-top:14px}
+.totals .row{display:flex;justify-content:space-between;padding:6px 10px}
+.totals .row.grand{border-top:1px dashed var(--line);margin-top:6px;padding-top:12px;font-weight:800;color:var(--navy);font-size:16px}
+.totals .paid{color:var(--green-dark);font-weight:800}.totals .due{color:var(--red);font-weight:800}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.info-list{display:flex;flex-direction:column;gap:12px}
+.info-list .item{display:flex;gap:11px;align-items:flex-start}
+.info-list .ico{width:32px;height:32px;border-radius:9px;background:#f2f6ec;color:var(--green-dark);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.info-list .k{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);font-weight:800}
+.info-list .v{font-weight:600;color:var(--navy);word-break:break-word}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px dashed #eef2f6}
+.kv:last-child{border-bottom:0}.kv .k{color:var(--muted)}.kv .v{font-weight:700;color:var(--navy);text-align:right}
+.note-text{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;padding:13px 15px;white-space:pre-wrap;word-break:break-word;min-height:52px}
+.note-text.empty-note{color:var(--muted);font-style:italic}
+.timeline{position:relative;margin:4px 0 0 6px;padding-left:26px}
+.timeline::before{content:"";position:absolute;left:6px;top:8px;bottom:8px;width:2px;background:linear-gradient(180deg,var(--green),#dfe9d2)}
+.tl-item{position:relative;padding:0 0 22px}.tl-item:last-child{padding-bottom:2px}
+.tl-item .dot{position:absolute;left:-26px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--green);box-shadow:0 0 0 3px var(--green-soft)}
+.tl-item .tl-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.tl-item .tl-sub{font-size:12.5px;color:var(--muted);font-weight:600}
+.tl-item .tl-note{margin-top:6px;background:#fbfcfe;border:1px solid var(--line);border-radius:9px;padding:9px 12px;white-space:pre-wrap;word-break:break-word}
+.tl-item .tl-meta{margin-top:6px;font-size:12px;color:var(--muted)}
+.mini-history{margin-top:14px;padding-top:13px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--muted)}
+.mini-history b{color:var(--navy)}
+.toast-wrap{position:fixed;bottom:22px;right:22px;z-index:80;display:flex;flex-direction:column;gap:10px}
+.toast{background:var(--navy);color:#fff;border-radius:12px;padding:13px 18px;box-shadow:0 14px 34px rgba(16,27,45,.3);display:flex;gap:10px;align-items:center;font-weight:600;animation:toast-in .3s ease both;max-width:360px}
+.toast.error{background:#8f2d2d}
+.toast .tick{width:22px;height:22px;border-radius:50%;background:var(--green);display:flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:13px}
+@keyframes toast-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.modal-back{position:fixed;inset:0;background:rgba(11,20,32,.55);z-index:70;display:none;align-items:center;justify-content:center;padding:20px}
+.modal-back.show{display:flex}
+.modal{background:#fff;border-radius:18px;max-width:440px;width:100%;padding:26px;box-shadow:0 24px 60px rgba(0,0,0,.3);animation:rise .3s ease both}
+.modal h3{margin:0 0 8px;color:var(--navy);font-size:18px}.modal p{color:var(--muted);margin:0 0 20px}
+.modal .actions{display:flex;justify-content:flex-end;gap:10px}
+@media(max-width:1100px){.filter-grid{grid-template-columns:repeat(2,1fr)}.detail-grid{grid-template-columns:1fr}.summary-strip{grid-template-columns:repeat(2,1fr)}.summary-strip .cell{border-bottom:1px solid var(--line)}}
+@media(max-width:820px){.sidebar{transform:translateX(-100%)}.sidebar.open{transform:none;box-shadow:0 0 60px rgba(0,0,0,.4)}.scrim{display:block;position:fixed;inset:0;background:rgba(11,20,32,.5);z-index:39;opacity:0;pointer-events:none;transition:opacity .25s}.scrim.show{opacity:1;pointer-events:auto}.main{margin-left:0}.hamburger{display:inline-flex}.content{padding:18px 14px 40px}.topbar{padding:10px 14px}.user-pill .who{display:none}.two-col{grid-template-columns:1fr}}
+@media(max-width:560px){.filter-grid{grid-template-columns:1fr}.filter-grid .span2{grid-column:span 1}.summary-strip{grid-template-columns:1fr}.pagination .pages{margin-left:0}}
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">Gadget<span>hobe</span> ERP</div>
-  <div>Order Management</div>
-  <div class="spacer"></div>
-  <a href="sheet.html" style="color:#b9cbdc">Order Sheet</a>
-  <div class="who" id="who"></div>
-  <button class="ghost hidden" id="logout">Sign out</button>
-</header>
-<main>
-  <section id="loginPanel" class="card hidden">
-    <h2>Admin sign in</h2>
+
+<div id="loginView" class="login-wrap hidden">
+  <div class="login-card">
+    <div class="login-logo"><div class="mark">gh</div><h1>Gadget<span>hobe</span> ERP</h1></div>
+    <p class="login-sub">Order management — sign in with your admin account.</p>
     <form id="loginForm">
-      <label for="email">Email</label>
-      <input id="email" name="email" type="email" required autocomplete="username">
-      <label for="password">Password</label>
-      <input id="password" name="password" type="password" required autocomplete="current-password">
-      <button class="primary" type="submit">Sign in</button>
-      <p class="msg" id="loginMessage"></p>
+      <div class="field"><label for="loginEmail">Email</label>
+        <input id="loginEmail" name="email" type="email" autocomplete="username" required placeholder="admin@gadgethobe.com"></div>
+      <div class="field"><label for="loginPassword">Password</label>
+        <input id="loginPassword" name="password" type="password" autocomplete="current-password" required placeholder="••••••••"></div>
+      <button class="btn btn-primary btn-block" id="loginBtn" type="submit">Sign in</button>
+      <p class="form-msg" id="loginMessage" role="alert"></p>
     </form>
-  </section>
+  </div>
+</div>
 
-  <section id="dashboard" class="hidden">
-    <div id="setupBanner" class="hidden"></div>
-
-    <div id="listView">
-      <div class="tabs" id="statusTabs"></div>
-      <div class="filters">
-        <div class="grow"><label for="search">Search (order number / phone / name)</label>
-          <input id="search" type="search" placeholder="e.g. GH261215… or 01…"></div>
-        <div><label for="fromDate">From date</label><input id="fromDate" type="date"></div>
-        <div><label for="toDate">To date</label><input id="toDate" type="date"></div>
-        <div><label for="pageSize">Per page</label>
-          <select id="pageSize"><option>25</option><option selected>50</option><option>100</option><option>200</option></select></div>
-        <button class="primary" id="applyFilters">Apply</button>
-        <button id="clearFilters">Clear</button>
-      </div>
-      <div class="card tablewrap" style="padding:0">
-        <table>
-          <thead id="tableHead"></thead>
-          <tbody id="orderRows"></tbody>
-        </table>
-      </div>
-      <div class="pager">
-        <span id="showing"></span><div class="spacer"></div>
-        <button id="prevPage">‹ Previous</button>
-        <span id="pageInfo"></span>
-        <button id="nextPage">Next ›</button>
-      </div>
+<div id="appView" class="shell hidden">
+  <aside class="sidebar" id="sidebar" aria-label="Sidebar">
+    <div class="brand"><div class="mark">gh</div>
+      <div><div class="name">Gadget<span>hobe</span> ERP</div><div class="tag">Order Management</div></div>
     </div>
+    <nav class="nav">
+      <div class="nav-label">Manage</div>
+      <a href="/erp" class="active" aria-current="page">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+        Order Manage</a>
+      <a href="/admin">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        Dashboard</a>
+      <div class="nav-label">Store</div>
+      <a href="/">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
+        View Store</a>
+    </nav>
+    <div class="foot">Gadgethobe internal system.<br>Admin access only.</div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
 
-    <div id="detailView" class="hidden">
-      <button id="backToList">‹ Back to orders</button>
-      <div style="height:14px"></div>
-      <div class="grid">
-        <div class="card">
-          <h2 id="detailTitle">Order</h2>
-          <div id="detailBody"></div>
-        </div>
-        <div>
-          <div class="card" style="margin-bottom:18px">
-            <h3>Update order</h3>
-            <div class="field"><label for="dStatus">Order status</label><select id="dStatus"></select></div>
-            <div class="field"><label for="dSubStatus">Order sub-status</label><select id="dSubStatus"></select></div>
-            <div class="field"><label for="dAssigned">Assigned to</label><input id="dAssigned" type="text" placeholder="Staff name / ID"></div>
-            <div class="field"><label for="dNotes">Order notes</label><textarea id="dNotes" rows="3" placeholder="Reason / remark"></textarea></div>
-            <button class="primary" id="updateOrder">Update</button>
-            <p class="msg" id="detailMessage"></p>
-          </div>
-          <div class="card">
-            <h3>Timeline</h3>
-            <ul class="timeline" id="timeline"></ul>
-          </div>
-        </div>
+  <div class="main">
+    <header class="topbar">
+      <button class="hamburger" id="hamburger" aria-label="Open menu">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="title">Order Manage</div>
+      <div class="spacer"></div>
+      <div class="user-pill">
+        <div class="avatar" id="userAvatar">A</div>
+        <div class="who"><b id="userName">Admin</b><small id="userEmail"></small></div>
       </div>
+      <button class="btn btn-ghost" id="logoutBtn" type="button">Sign out</button>
+    </header>
+
+    <div class="content">
+      <section id="listView">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><span>Home</span><span class="sep">/</span><b>Order List</b></nav>
+        <div class="page-head"><h2>Order List</h2><span class="sub">Manage, filter and update customer orders.</span></div>
+
+        <div class="banner" id="schemaBanner">Some ERP fields are not set up in the database yet. Basic status updates still work — run the ERP SQL migration in Supabase to enable sub-status, notes, assignment and timeline.</div>
+
+        <form class="card filter-card" id="filterForm">
+          <span class="float-label">Filter</span>
+          <div class="filter-grid">
+            <div class="field"><label for="fInfo">Order Info</label>
+              <input id="fInfo" type="search" placeholder="Customer or product name"></div>
+            <div class="field"><label for="fContact">Contact Number</label>
+              <input id="fContact" type="search" placeholder="01XXXXXXXXX"></div>
+            <div class="field"><label for="fOrderId">Order Id</label>
+              <input id="fOrderId" type="search" placeholder="e.g. GH261215..."></div>
+            <div class="field"><label for="fStaff">Staff</label>
+              <input id="fStaff" type="search" placeholder="Assigned to"></div>
+            <div class="field span2"><label>Order Date</label>
+              <div class="date-range">
+                <input id="fFrom" type="date" aria-label="From date"><span class="dash">→</span>
+                <input id="fTo" type="date" aria-label="To date">
+              </div></div>
+            <div class="field"><label for="fPayment">Payment Method</label>
+              <select id="fPayment">
+                <option value="all">All methods</option>
+                <option value="cod">Cash on Delivery</option>
+                <option value="bkash">bKash</option>
+                <option value="card">Card</option>
+              </select></div>
+            <div class="field"><label for="fArea">Delivery Area</label>
+              <select id="fArea">
+                <option value="all">All areas</option>
+                <option value="inside">Inside Dhaka</option>
+                <option value="outside">Outside Dhaka</option>
+              </select></div>
+          </div>
+          <div class="status-radios" id="statusRadios" role="radiogroup" aria-label="Order status">
+            <span class="sr-label">Status</span>
+          </div>
+          <div class="filter-actions">
+            <button type="button" class="btn btn-ghost" id="resetBtn">Reset</button>
+            <button type="submit" class="btn btn-primary" id="searchBtn">Search</button>
+          </div>
+        </form>
+
+        <div class="bulk-bar" id="bulkBar">
+          <b id="bulkCount">0 selected</b>
+          <select id="bulkStatus" aria-label="Bulk status"></select>
+          <select id="bulkSubStatus" aria-label="Bulk sub-status"></select>
+          <input id="bulkNote" type="text" placeholder="Note (optional)" aria-label="Bulk note">
+          <button type="button" class="btn btn-primary" id="bulkApply">Apply to selected</button>
+          <button type="button" class="btn btn-ghost" id="bulkClear">Clear</button>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-scroll">
+            <table class="orders" aria-label="Orders">
+              <thead><tr>
+                <th><input type="checkbox" class="row-check" id="checkAll" aria-label="Select all orders on this page"></th>
+                <th>ID</th><th>Ordered at</th><th>Customer</th><th>Address</th>
+                <th>Product</th><th>Bill</th><th>Assigned to</th><th>Action</th>
+              </tr></thead>
+              <tbody id="orderRows"></tbody>
+            </table>
+            <div class="empty hidden" id="emptyState">
+              <div class="art">🧾</div><h3>No orders found</h3>
+              <p>Try changing the filters, or wait for new orders to arrive.</p>
+            </div>
+          </div>
+          <div class="pagination">
+            <span class="showing" id="showingText">Showing 0 to 0 of 0</span>
+            <label class="page-size">Per page
+              <select id="pageSize"><option>25</option><option>50</option><option>100</option><option>200</option></select>
+            </label>
+            <div class="pages" id="pageButtons"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="detailView" class="hidden">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <span>Home</span><span class="sep">/</span>
+          <a href="#" id="crumbList">Order List</a><span class="sep">/</span><b>Order Details</b>
+        </nav>
+        <div class="page-head">
+          <button class="btn btn-ghost" id="backBtn" type="button">← Back to orders</button>
+          <h2 id="detailTitle">Order Details</h2>
+        </div>
+
+        <div class="card summary-strip" id="summaryStrip"></div>
+
+        <div class="detail-grid">
+          <div class="detail-col">
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">🛍️</span>Order Items</h3>
+              <div style="overflow-x:auto">
+                <table class="items" aria-label="Order items">
+                  <thead><tr><th>Product</th><th class="num">Price</th><th class="num">Quantity</th><th class="num">Total</th></tr></thead>
+                  <tbody id="itemRows"></tbody>
+                </table>
+              </div>
+              <div class="totals" id="totalsBlock"></div>
+            </div>
+
+            <div class="two-col">
+              <div class="card card-pad">
+                <h3 class="card-title"><span class="ico">👤</span>Customer Info</h3>
+                <div class="info-list" id="customerInfo"></div>
+              </div>
+              <div class="card card-pad">
+                <h3 class="card-title"><span class="ico">🚚</span>Delivery Contact</h3>
+                <div class="info-list" id="deliveryInfo"></div>
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div class="card card-pad">
+                <h3 class="card-title"><span class="ico">📝</span>Note</h3>
+                <div class="note-text" id="noteText"></div>
+              </div>
+              <div class="card card-pad">
+                <h3 class="card-title"><span class="ico">💳</span>Payment &amp; Delivery</h3>
+                <div id="payDelInfo"></div>
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">🕘</span>Order Timeline</h3>
+              <div id="timelineWrap"></div>
+            </div>
+          </div>
+
+          <div class="detail-col">
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">🧑‍💼</span>Assigned to</h3>
+              <div class="field" style="margin:0">
+                <label for="dAssigned">Staff name</label>
+                <input id="dAssigned" type="text" placeholder="e.g. Mahmud">
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <h3 class="card-title"><span class="ico">🔄</span>Order Status</h3>
+              <div class="field"><label for="dStatus">Order status</label>
+                <select id="dStatus"></select></div>
+              <div class="field"><label for="dSubStatus">Order sub-status</label>
+                <select id="dSubStatus"></select></div>
+              <div class="field"><label for="dNotes">Order notes</label>
+                <textarea id="dNotes" rows="3" placeholder="Reason / remark for this update"></textarea></div>
+              <button class="btn btn-primary btn-block" id="updateBtn" type="button">Update</button>
+              <p class="form-msg" id="updateMessage" role="alert"></p>
+              <div class="mini-history" id="miniHistory"></div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
-  </section>
-</main>
-<script src="config.js"></script>
-<script type="module" src="erp.js"></script>
+  </div>
+</div>
+
+<div class="modal-back" id="confirmBack" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div class="modal">
+    <h3 id="confirmTitle">Are you sure?</h3>
+    <p id="confirmText"></p>
+    <div class="actions">
+      <button class="btn btn-ghost" id="confirmCancel" type="button">Cancel</button>
+      <button class="btn btn-primary" id="confirmOk" type="button">Yes, apply</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+<script src="/config.js"></script>
+<script type="module" src="/erp.js"></script>
 </body>
 </html>
