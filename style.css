@@ -243,3 +243,14 @@ img{max-width:100%}
 .suggest-price{color:#101c2e;font-weight:800;font-size:13px;white-space:nowrap}
 .suggest-chip,.suggest-all{color:#101c2e}
 @media(max-width:620px){.search-suggest{max-height:62vh}.search-suggest button[data-suggest]{grid-template-columns:40px minmax(0,1fr) auto;padding:6px 8px;min-height:52px}.search-suggest img{width:40px;height:40px}.suggest-main b{font-size:12.5px}.suggest-price{font-size:12.5px}}
+
+/* Search popup stacking fix: header (with popup) must paint above sticky category bar */
+.site-header{position:sticky;top:0;z-index:60;overflow:visible}
+.search{position:relative;z-index:61;overflow:visible}
+.search-suggest{position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:100;background:#fff}
+.category-bar{z-index:4}
+@media(max-width:620px){
+ .site-header{position:relative;z-index:60}
+ .category-bar{position:sticky;top:0;z-index:4}
+ .search-suggest{left:-4px;right:-4px;z-index:100}
+}
