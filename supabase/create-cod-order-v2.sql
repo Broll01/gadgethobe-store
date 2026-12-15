@@ -1,8 +1,7 @@
--- Gadgethobe COD v2 (prepared 2026-12-15, NOT yet run)
+-- Gadgethobe COD v2 (run successfully in Supabase 2026-12-15)
 -- Adds delivery area/charge columns and a new RPC that stores them.
--- Current site works with v1 (area+charge appended to address, total shown
--- to customer includes charge). Run this once in Supabase SQL Editor,
--- then switch app.js rpc call to create_cod_order_v2 with p_delivery_area.
+-- Site checkout calls create_cod_order_v2 with p_delivery_area (inside/outside);
+-- no automatic fallback to v1 (avoids double orders).
 alter table public.orders add column if not exists delivery_area text;
 alter table public.orders add column if not exists delivery_charge numeric(12,2) not null default 0;
 alter table public.orders add column if not exists subtotal numeric(12,2);

@@ -15,7 +15,7 @@ Contact: hello@gadgethobe.com.
   cannot be ordered online until imported; checkout blocks them with a
   message instead of failing silently.
 - Checkout: Cash on Delivery only. Orders go through the Supabase RPC
-  `create_cod_order` (`supabase/create-cod-order.sql`), which re-checks price
+  `create_cod_order_v2` (`supabase/create-cod-order-v2.sql`, run in Supabase 2026-12-15), which re-checks price
   and stock server-side and returns the order reference. No online payment
   gateway is enabled; do not claim one on the site.
 - Delivery charge/time, returns window and refund timing are confirmed with
@@ -30,7 +30,7 @@ Contact: hello@gadgethobe.com.
 - Row Level Security must stay enabled (`supabase/schema.sql`): public may
   read active products only; product writes and order reads/updates require
   an admin profile (`profiles.role = 'admin'`); there is no public direct
-  insert on `orders` — order creation is only via the `create_cod_order` RPC.
+  insert on `orders` — order creation is only via the `create_cod_order_v2` RPC.
 - Admin page is `noindex` and not linked from the storefront; access still
   depends on Supabase Auth + the admin role check, not on hiding the URL.
 - Customer-facing source must never contain supplier names/prices, cost or

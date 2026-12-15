@@ -208,7 +208,7 @@ $("#checkoutForm").addEventListener("submit",async e=>{
   if(!cart.length){msg.textContent="Your cart is empty.";return}
   if(cart.some(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-"))){msg.textContent="Online ordering for these items is not open yet. Please WhatsApp 01948-807716 and we will help you place your order.";return}
   const form=new FormData(e.currentTarget);
-  const name=String(form.get("customer_name")||"").trim(),phone=String(form.get("phone")||"").trim(),addressRaw=String(form.get("address")||"").trim(),email=String(form.get("email")||"").trim();setArea(form.get("delivery_area")||deliveryArea);const address=addressRaw+" ["+areaLabel()+", delivery charge "+money(deliveryCharge())+"]";
+  const name=String(form.get("customer_name")||"").trim(),phone=String(form.get("phone")||"").trim(),addressRaw=String(form.get("address")||"").trim(),email=String(form.get("email")||"").trim();setArea(form.get("delivery_area")||deliveryArea);const address=addressRaw;
   if(name.length<2){fail("Please enter your full name.");return}
   if(!/^01\d{9}$/.test(phone)){fail("Please enter a valid Bangladesh phone number (01XXXXXXXXX).");return}
   if(addressRaw.length<8){fail("Please enter your full delivery address.");return}
@@ -223,12 +223,12 @@ $("#checkoutForm").addEventListener("submit",async e=>{
     let total=0;
     for(const i of cart){const p=fresh.find(x=>String(x.id)===String(i.id));const qty=Math.max(1,Math.min(20,Number(i.qty)||1));if(!p.active||Number(p.stock)<qty)throw new Error(`Insufficient stock for ${p.name}.`);total+=Number(p.price)*qty}
     if(total<=0||total>1000000)throw new Error("Invalid order total.");const grand=total+deliveryCharge();$("#checkoutTotal").textContent=money(grand);const cs2=$("#checkoutSubtotal");if(cs2)cs2.textContent=money(total);const cd2=$("#checkoutDelivery");if(cd2)cd2.textContent=money(deliveryCharge());
-    const {data,error}=await supabase.rpc("create_cod_order",{p_customer_name:name,p_phone:phone,p_address:address,p_email:email,p_items:cart.map(i=>({product_id:i.id,quantity:Math.max(1,Math.min(20,Number(i.qty)||1))}))});
+    const {data,error}=await supabase.rpc("create_cod_order_v2",{p_customer_name:name,p_phone:phone,p_address:address,p_email:email,p_items:cart.map(i=>({product_id:i.id,quantity:Math.max(1,Math.min(20,Number(i.qty)||1))})),p_delivery_area:deliveryArea});
     if(error)throw error;
     const row=Array.isArray(data)?data[0]:data;
     if(!row?.order_number)throw new Error("Order could not be confirmed.");
     cart=[];saveCart();e.currentTarget.reset();
-    msg.textContent=`Order received! Reference: ${row.order_number}. Subtotal ${money(row.total)} + delivery ${money(deliveryCharge())} (${areaLabel()}) = Total ${money(Number(row.total)+deliveryCharge())} — Cash on Delivery. We will call/WhatsApp ${phone} to confirm.`;
+    msg.textContent=`Order received! Reference: ${row.order_number}. Subtotal ${money(row.subtotal)} + delivery ${money(row.delivery_charge)} (${areaLabel()}) = Total ${money(row.total)} — Cash on Delivery. We will call/WhatsApp ${phone} to confirm.`;
     toast(`Order received! Reference: ${row.order_number}`);
   }catch(err){console.warn("Checkout:",err);fail("Could not submit your order. Please try again.")}
   finally{btn.disabled=false;btn.textContent="Place order →"}
