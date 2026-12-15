@@ -4,17 +4,17 @@ const CONFIG = window.GADGETHOBE_CONFIG || {};
 const supabase = CONFIG.supabaseUrl && CONFIG.supabaseAnonKey
   ? createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey) : null;
 
-const sampleProducts = [
-  {id:"demo-1",name:"Studio Wireless Headphones",category:"Audio",description:"Comfortable everyday listening with rich sound.",price:2450,image_url:"",badge:"POPULAR",stock:12},
-  {id:"demo-2",name:"Power Bank 20000mAh",category:"Power",description:"Reliable portable power for busy days.",price:1850,image_url:"",badge:"BEST VALUE",stock:18},
-  {id:"demo-3",name:"Smartphone X Pro",category:"Phones",description:"A capable phone for work, photos and play.",price:24990,image_url:"",badge:"NEW",stock:5},
-  {id:"demo-4",name:"Active Smartwatch",category:"Wearables",description:"Track your day and stay connected.",price:3290,image_url:"",badge:"TRENDING",stock:9},
-  {id:"demo-5",name:"Bluetooth Mini Speaker",category:"Audio",description:"Compact sound for home and travel.",price:1590,image_url:"",badge:"",stock:20},
-  {id:"demo-6",name:"Fast USB-C Charger",category:"Accessories",description:"A handy charging companion for compatible devices.",price:890,image_url:"",badge:"",stock:25},
-  {id:"demo-7",name:"Wireless Earbuds",category:"Audio",description:"Lightweight earbuds for calls and music.",price:2190,image_url:"",badge:"",stock:15},
-  {id:"demo-8",name:"Slim Magnetic Power Bank",category:"Power",description:"Pocket-friendly backup power.",price:2790,image_url:"",badge:"NEW",stock:8}
+const catalogueProducts = [
+  {id:"gh-1",name:"Studio Wireless Headphones",category:"Audio",description:"Comfortable everyday listening with rich sound.",price:2450,image_url:"",badge:"POPULAR",stock:12},
+  {id:"gh-2",name:"Power Bank 20000mAh",category:"Power",description:"Reliable portable power for busy days.",price:1850,image_url:"",badge:"BEST VALUE",stock:18},
+  {id:"gh-3",name:"Smartphone X Pro",category:"Phones",description:"A capable phone for work, photos and play.",price:24990,image_url:"",badge:"NEW",stock:5},
+  {id:"gh-4",name:"Active Smartwatch",category:"Wearables",description:"Track your day and stay connected.",price:3290,image_url:"",badge:"TRENDING",stock:9},
+  {id:"gh-5",name:"Bluetooth Mini Speaker",category:"Audio",description:"Compact sound for home and travel.",price:1590,image_url:"",badge:"",stock:20},
+  {id:"gh-6",name:"Fast USB-C Charger",category:"Accessories",description:"A handy charging companion for compatible devices.",price:890,image_url:"",badge:"",stock:25},
+  {id:"gh-7",name:"Wireless Earbuds",category:"Audio",description:"Lightweight earbuds for calls and music.",price:2190,image_url:"",badge:"",stock:15},
+  {id:"gh-8",name:"Slim Magnetic Power Bank",category:"Power",description:"Pocket-friendly backup power.",price:2790,image_url:"",badge:"NEW",stock:8}
 ];
-let products = [...sampleProducts], category = "All", cart = JSON.parse(localStorage.getItem("gh-cart") || "[]");
+let products = [...catalogueProducts], category = "All", cart = JSON.parse(localStorage.getItem("gh-cart") || "[]");
 const $ = s => document.querySelector(s);
 const money = n => "৳" + Number(n || 0).toLocaleString("en-BD");
 const safe = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -28,7 +28,6 @@ function renderProducts(){
   const shown=products.filter(p=>(category==="All"||p.category===category)&&(!q||(p.name+" "+p.category+" "+(p.description||"")).toLowerCase().includes(q)));
   $("#resultCount").textContent=`${shown.length} product${shown.length===1?"":"s"} found`;
   $("#productGrid").innerHTML=shown.map(p=>`<article class="product-card"><div class="product-image">${p.image_url?`<img src="${safe(p.image_url)}" alt="${safe(p.name)}" loading="lazy">`:`<span class="product-placeholder">${p.category==="Audio"?"♫":p.category==="Power"?"ϟ":p.category==="Phones"?"▣":p.category==="Wearables"?"◷":"⌘"}</span>`}${p.badge?`<span class="product-badge">${safe(p.badge)}</span>`:""}</div><div class="product-info"><span class="product-category">${safe(p.category)}</span><h3>${safe(p.name)}</h3><p class="product-desc">${safe(p.description||"Explore this gadget at GadgetHobe.")}</p><div class="product-bottom"><span class="price">${money(p.price)}</span><button class="add-button" data-add="${safe(p.id)}" ${Number(p.stock)<=0?"disabled":""}>${Number(p.stock)<=0?"Out of stock":"+ Add"}</button></div></div></article>`).join("") || `<p class="empty-state">No products found. Try another search or category.</p>`;
-  $("#demoNote").hidden=!!supabase && products.some(p=>!String(p.id).startsWith("demo-"));
 }
 function saveCart(){localStorage.setItem("gh-cart",JSON.stringify(cart));renderCart()}
 function cartTotal(){return cart.reduce((s,i)=>s+i.price*i.qty,0)}
@@ -49,7 +48,7 @@ $("#checkoutClose").onclick=()=>$("#checkoutDialog").close();
 $("#checkoutForm").addEventListener("submit",async e=>{
   e.preventDefault();const btn=$("#placeOrderButton"),msg=$("#checkoutMessage");msg.textContent="";
   if(!cart.length){msg.textContent="Your cart is empty.";return}
-  if(cart.some(i=>String(i.id).startsWith("demo-"))){msg.textContent="Demo products are for preview only. Connect Supabase and add real products before accepting orders.";return}
+  if(cart.some(i=>String(i.id).startsWith("gh-")||String(i.id).startsWith("demo-"))){msg.textContent="Online ordering for these items is not open yet. Please email hello@gadgethobe.com and we will help you place your order.";return}
   const form=new FormData(e.currentTarget),payload={customer_name:form.get("customer_name"),phone:form.get("phone"),address:form.get("address"),email:form.get("email"),payment_method:form.get("payment_method"),items:cart.map(i=>({product_id:i.id,quantity:i.qty}))};
   btn.disabled=true;btn.textContent="Submitting...";
   try{
