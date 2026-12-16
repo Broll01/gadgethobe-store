@@ -295,3 +295,15 @@ body.drawer-open .back-to-top,body.modal-open .back-to-top{display:none}
   body:has(dialog[open]) .mobile-nav{display:none}
 }
 @media (prefers-reduced-motion: reduce){.back-to-top{transition:none}}
+
+/* Phase 4 storefront sync */
+.stock-line.low{color:#b54708}
+.coupon-row{display:flex;gap:8px;margin:12px 0 4px}.coupon-row input{flex:1;border:1px solid var(--line);border-radius:8px;padding:10px 12px;text-transform:uppercase;font-size:12px;min-width:0}
+.coupon-msg{font-size:11px;color:#b42318;min-height:14px;margin:2px 0 8px}
+.discount-row b{color:#2e6b12}
+.pp-reviews{margin-top:44px}.pp-reviews h2{font-size:24px;color:#101c2e}
+.review-item{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0}.review-item p{margin:6px 0;font-size:13px;color:var(--muted)}.review-item small{color:var(--muted);font-size:11px}
+.review-stars{color:#f79009}.review-avg{font-size:14px}
+.review-form{border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:18px;display:grid;grid-template-columns:1fr 1fr;gap:14px}.review-form h3{grid-column:span 2;margin:0}.review-form label{font-size:11px;font-weight:700;color:#4b5563}.review-form input,.review-form select,.review-form textarea{display:block;width:100%;border:1px solid var(--line);border-radius:8px;padding:11px;margin-top:7px;font-size:12px}.review-form .span-two{grid-column:span 2}.review-form small{grid-column:span 2;color:var(--muted);font-size:11px}
+.track-timeline{list-style:none;margin:16px 0;padding:0 0 0 18px;border-left:2px solid #ddefc4}.track-timeline li{position:relative;padding:0 0 16px 8px}.track-timeline li::before{content:"";position:absolute;left:-25px;top:3px;width:12px;height:12px;border-radius:50%;background:var(--green);border:2px solid #fff;box-shadow:0 0 0 2px #ddefc4}.track-timeline b{font-size:13px}.track-timeline small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.track-timeline p{font-size:12px;color:var(--muted);margin:4px 0 0}
+@media(max-width:620px){.review-form{grid-template-columns:1fr}.review-form h3,.review-form .span-two,.review-form small{grid-column:span 1}}

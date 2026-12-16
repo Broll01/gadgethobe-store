@@ -6,6 +6,22 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const money = n => "৳" + Number(n || 0).toLocaleString("en-BD");
 const slugify = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 let mode = "signin", user = null;
+const STATUS_LABEL = {
+  "payment-received": "Payment Received · পেমেন্ট পাওয়া গেছে",
+  pending: "Payment Pending · পেমেন্ট বাকি",
+  cancelled: "Cancelled · বাতিল",
+  shipped: "Delivery in Progress · ডেলিভারি চলছে",
+  "product-in-shop": "Product in Shop · পণ্য দোকানে আছে",
+  confirmed: "Confirmed Order · অর্ডার নিশ্চিত",
+  "refund-request": "Refund Request · রিফান্ডের অনুরোধ",
+  "pending-refund": "Pending Refund · রিফান্ড প্রক্রিয়াধীন",
+  "non-refundable": "Non Refundable · রিফান্ডযোগ্য নয়",
+  refunded: "Refunded · রিফান্ড হয়েছে",
+  returned: "Returned · ফেরত এসেছে",
+  delivered: "Delivered · ডেলিভারি সম্পন্ন",
+  processing: "Processing · প্রক্রিয়াধীন",
+};
+const statusLabel = s => STATUS_LABEL[s] || s || "";
 
 function setMode(m) {
   mode = m;
@@ -69,14 +85,18 @@ function orderHTML(o) {
   const items = Array.isArray(o.items) ? o.items : [];
   const date = o.created_at ? new Date(o.created_at).toLocaleString("en-BD", { dateStyle: "medium", timeStyle: "short" }) : "";
   return `<article class="order-card">
-    <div class="order-head"><b>${esc(o.order_number)}</b><span class="order-status status-${esc(o.status)}">${esc(o.status)}</span></div>
+    <div class="order-head"><b>${esc(o.order_number)}</b><span class="order-status status-${esc(o.status)}">${esc(statusLabel(o.status))}</span></div>
     <p class="order-meta">${esc(date)} · ${esc(o.customer_name || "")} · ${esc(o.phone || "")}</p>
     <ul class="order-items">${items.map(i => `<li>${esc(i.product_name || i.name || "Item")} × ${esc(i.quantity || 1)} — ${money(i.line_total ?? (Number(i.unit_price || 0) * Number(i.quantity || 1)))}</li>`).join("")}</ul>
     <div class="order-totals">
       <span>Subtotal <b>${money(o.subtotal ?? o.total)}</b></span>
       <span>Delivery (${o.delivery_area === "outside" ? "Outside Dhaka" : "Inside Dhaka"}) <b>${money(o.delivery_charge)}</b></span>
+      ${Number(o.discount) > 0 ? `<span>Coupon discount${o.coupon ? " (" + esc(o.coupon) + ")" : ""} <b>− ${money(o.discount)}</b></span>` : ""}
       <span>Total (COD) <b>${money(o.total)}</b></span>
+      ${o.total_paid != null ? `<span>Paid <b>${money(o.total_paid)}</b></span><span>Due <b>${money(Math.max(0, Number(o.total || 0) - Number(o.total_paid || 0)))}</b></span>` : ""}
     </div>
+    ${o.courier ? `<p class="order-meta">Courier: ${esc(o.courier)}${o.courier_status ? " · " + esc(o.courier_status) : ""}${o.consignment_id ? ` · Consignment ${esc(o.consignment_id)}` : ""}</p>` : ""}
+    ${o.consignment_id && /pathao/i.test(o.courier || "") ? `<p class="order-meta"><a class="inline-link" target="_blank" rel="noopener" href="https://merchant.pathao.com/tracking?consignment_id=${encodeURIComponent(o.consignment_id)}&phone=${encodeURIComponent(o.phone || "")}">Track on Pathao →</a></p>` : ""}
     ${o.address ? `<p class="order-meta">Deliver to: ${esc(o.address)}</p>` : ""}
   </article>`;
 }
@@ -123,10 +143,30 @@ $("#trackForm").addEventListener("submit", async e => {
   e.preventDefault();
   const f = new FormData(e.currentTarget), msg = $("#trackMessage"), out = $("#trackResult");
   msg.textContent = ""; out.innerHTML = "";
+  const orderNumber = String(f.get("order_number") || "").trim().toUpperCase();
+  const phone = String(f.get("phone") || "").trim();
+  // Preferred: /api/track (status + timeline + courier + due)
+  try {
+    const res = await fetch("/api/track", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ order_number: orderNumber, phone }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data.ok && data.order) {
+      const hist = Array.isArray(data.history) ? data.history : [];
+      out.innerHTML = orderHTML(data.order) + (hist.length ? `
+        <h3>Order timeline</h3>
+        <ol class="track-timeline">${hist.map(h => `<li><b>${esc(statusLabel(h.status))}</b>${h.sub_status ? ` · ${esc(h.sub_status)}` : ""}
+          <small>${h.created_at ? new Date(h.created_at).toLocaleString("en-BD", { dateStyle: "medium", timeStyle: "short" }) : ""}</small>
+          ${h.note ? `<p>${esc(h.note)}</p>` : ""}</li>`).join("")}</ol>` : "");
+      return;
+    }
+    if (res.status === 404) { msg.textContent = "No order found with that number + phone. Please check both, or WhatsApp 01948-807716."; return; }
+    // configured:false / other -> fall through to RPC fallback
+  } catch (_) { /* fall through */ }
   if (!db) { msg.textContent = "Tracking is temporarily unavailable."; return; }
   const { data, error } = await db.rpc("guest_order_lookup", {
-    p_order_number: String(f.get("order_number") || "").trim().toUpperCase(),
-    p_phone: String(f.get("phone") || "").trim()
+    p_order_number: orderNumber, p_phone: phone
   });
   const row = Array.isArray(data) ? data[0] : data;
   if (error || !row) {

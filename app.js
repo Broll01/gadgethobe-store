@@ -31,10 +31,11 @@ const isProductPage = () => location.pathname.startsWith("/product/");
 let deliveryArea=localStorage.getItem("gh-area")==="outside"?"outside":"inside";
 const deliveryCharge=()=>deliveryArea==="outside"?100:60;
 const areaLabel=()=>deliveryArea==="outside"?"Outside Dhaka":"Inside Dhaka";
+const stockLabel=p=>{const st=Number(p.stock);return st<=0?["out","Sold out"]:st<=3?["low",`Low stock — only ${st} left`]:["in","In stock"]};
 function setArea(a){deliveryArea=a==="outside"?"outside":"inside";localStorage.setItem("gh-area",deliveryArea);const c=$("#cartArea"),k=$("#checkoutArea");if(c)c.value=deliveryArea;if(k)k.value=deliveryArea;renderCart()}
 let wishlist=(()=>{try{const w=JSON.parse(localStorage.getItem("gh-wishlist")||"[]");return Array.isArray(w)?w.map(String):[]}catch(_){return[]}})();
 let recent=(()=>{try{const w=JSON.parse(localStorage.getItem("gh-recent")||"[]");return Array.isArray(w)?w.map(String):[]}catch(_){return[]}})();
-function cardHTML(p){const cat=normCategory(p.category),img=productImage(p),out=Number(p.stock)<=0,wish=wishlist.includes(String(p.id));return `<article class="product-card" data-detail="${safe(p.id)}" data-slug="${slugify(p.name)}" tabindex="0" role="button" aria-label="View ${safe(p.name)}"><div class="product-image"><img src="${safe(img)}" alt="${safe(p.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/placeholder.svg'">${p.badge?`<span class="product-badge">${safe(p.badge)}</span>`:""}${img===PLACEHOLDER?'<span class="photo-soon">Photo coming soon</span>':""}<button type="button" class="wish-btn${wish?" active":""}" data-wish="${safe(p.id)}" aria-label="${wish?"Remove":"Add"} ${safe(p.name)} ${wish?"from":"to"} wishlist" aria-pressed="${wish}">${wish?"♥":"♡"}</button><button type="button" class="quick-btn" data-quick="${safe(p.id)}">Quick view</button></div><div class="product-info"><span class="product-category">${safe(cat)}</span><h3>${safe(p.name)}</h3>${p.brand?`<p class="product-brand">${safe(p.brand)}</p>`:""}<p class="product-desc">${safe(p.description||"Explore this gadget at Gadgethobe.")}</p><p class="stock-line ${out?"out":"in"}">${out?"Out of stock":"In stock"}${p.warranty?" · "+safe(p.warranty):""}</p><div class="product-bottom"><span class="price">${money(p.price)}</span><button class="add-button" aria-label="Add ${safe(p.name)} to cart" data-add="${safe(p.id)}" ${out?"disabled":""}>${out?"Out of stock":"+ Add"}</button></div></div></article>`}
+function cardHTML(p){const cat=normCategory(p.category),img=productImage(p),out=Number(p.stock)<=0,wish=wishlist.includes(String(p.id));return `<article class="product-card" data-detail="${safe(p.id)}" data-slug="${slugify(p.name)}" tabindex="0" role="button" aria-label="View ${safe(p.name)}"><div class="product-image"><img src="${safe(img)}" alt="${safe(p.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/placeholder.svg'">${p.badge?`<span class="product-badge">${safe(p.badge)}</span>`:""}${img===PLACEHOLDER?'<span class="photo-soon">Photo coming soon</span>':""}<button type="button" class="wish-btn${wish?" active":""}" data-wish="${safe(p.id)}" aria-label="${wish?"Remove":"Add"} ${safe(p.name)} ${wish?"from":"to"} wishlist" aria-pressed="${wish}">${wish?"♥":"♡"}</button><button type="button" class="quick-btn" data-quick="${safe(p.id)}">Quick view</button></div><div class="product-info"><span class="product-category">${safe(cat)}</span><h3>${safe(p.name)}</h3>${p.brand?`<p class="product-brand">${safe(p.brand)}</p>`:""}<p class="product-desc">${safe(p.description||"Explore this gadget at Gadgethobe.")}</p><p class="stock-line ${stockLabel(p)[0]}">${stockLabel(p)[1]}${p.warranty?" · "+safe(p.warranty):""}</p><div class="product-bottom"><span class="price">${money(p.price)}</span><button class="add-button" aria-label="Add ${safe(p.name)} to cart" data-add="${safe(p.id)}" ${out?"disabled":""}>${out?"Sold out":"+ Add"}</button></div></div></article>`}
 function renderSaved(){const rg=$("#recentGrid"),wg=$("#wishGrid");if(rg){const items=recent.map(id=>products.find(p=>String(p.id)===id)).filter(Boolean).slice(0,4);$("#recentSection").hidden=!items.length||isProductPage();rg.innerHTML=items.map(cardHTML).join("")}if(wg){const items=wishlist.map(id=>products.find(p=>String(p.id)===id)).filter(Boolean);$("#wishSection").hidden=!items.length||isProductPage();wg.innerHTML=items.map(cardHTML).join("")}}
 function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2400)}
 function reconcileCart(){let changed=false;const byName=new Map(products.map(p=>[String(p.name).toLowerCase(),p]));const byId=new Map(products.map(p=>[String(p.id),p]));
@@ -100,10 +101,10 @@ function openDetail(id){
   $("#detailDesc").textContent=intro||desc;
   const sp=$("#detailSpecs"); if(sp)sp.innerHTML=specRows.map(r=>`<div class="spec-row"><span>${safe(r[0])}</span><b>${safe(r[1])}</b></div>`).join("");
   detailQty=1; const qv=$("#qtyValue"); if(qv)qv.textContent="1";
-  $("#detailMeta").innerHTML=`<span class="stock-line ${out?"out":"in"}">${out?"Out of stock":"In stock"}</span>${p.warranty?`<span>${safe(p.warranty)}</span>`:""}<span>Cash on Delivery</span>`;
+  $("#detailMeta").innerHTML=`<span class="stock-line ${stockLabel(p)[0]}">${stockLabel(p)[1]}</span>${p.warranty?`<span>${safe(p.warranty)}</span>`:""}<span>Cash on Delivery</span>`;
   $("#detailPrice").textContent=money(p.price);
-  const b=$("#detailAdd");b.disabled=out;b.textContent=out?"Out of stock":"Add to cart";
-  const buy=$("#detailBuy"); if(buy){buy.disabled=out;buy.textContent=out?"Out of stock":"Buy now — COD";}
+  const b=$("#detailAdd");b.disabled=out;b.textContent=out?"Sold out":"Add to cart";
+  const buy=$("#detailBuy"); if(buy){buy.disabled=out;buy.textContent=out?"Sold out":"Buy now — COD";}
   const dlg=$("#productDialog"); try{if(!dlg.open)dlg.showModal();}catch(_){dlg.setAttribute("open","");}
   dlg.scrollTop=0;
 }
@@ -154,18 +155,19 @@ function renderProductPage(slug){
   const {intro,rows}=specData(p);
   $("#ppDesc").textContent=intro;
   $("#ppSpecs").innerHTML=rows.map(r=>`<div class="spec-row"><span>${safe(r[0])}</span><b>${safe(r[1])}</b></div>`).join("");
-  $("#ppMeta").innerHTML=`<span class="stock-line ${out?"out":"in"}">${out?"Out of stock":"In stock"}</span>${p.warranty?`<span>${safe(p.warranty)} warranty</span>`:""}<span>Cash on Delivery</span>`;
+  $("#ppMeta").innerHTML=`<span class="stock-line ${stockLabel(p)[0]}">${stockLabel(p)[1]}</span>${p.warranty?`<span>${safe(p.warranty)} warranty</span>`:""}<span>Cash on Delivery</span>`;
   $("#ppPrice").textContent=money(p.price);const wa=$("#ppWhatsApp");if(wa)wa.href="https://wa.me/8801948807716?text="+encodeURIComponent("Hello Gadgethobe, I want to know about "+p.name+" ("+money(p.price)+")");const sp=$("#stickyPrice");if(sp)sp.textContent=money(p.price);const sa=$("#stickyAdd");if(sa){sa.disabled=out;sa.textContent=out?"Out of stock":"Add to cart";sa.onclick=()=>{addToCart(detailId,detailColor,detailQty);openCart()}}
   $("#ppQtyValue").textContent="1";
   const add=$("#ppAdd"),buy=$("#ppBuy");
-  add.disabled=out;add.textContent=out?"Out of stock":"Add to cart";
-  buy.disabled=out;buy.textContent=out?"Out of stock":"Buy now — COD";
+  add.disabled=out;add.textContent=out?"Sold out":"Add to cart";
+  buy.disabled=out;buy.textContent=out?"Sold out":"Buy now — COD";
   add.onclick=()=>{addToCart(detailId,detailColor,detailQty);openCart();};
   buy.onclick=()=>{addToCart(detailId,detailColor,detailQty);if(cart.length)$("#checkoutDialog").showModal();};
   $("#ppQtyMinus").onclick=()=>{detailQty=Math.max(1,detailQty-1);$("#ppQtyValue").textContent=detailQty;};
-  $("#ppQtyPlus").onclick=()=>{detailQty=Math.min(20,detailQty+1);$("#ppQtyValue").textContent=detailQty;};
+  $("#ppQtyPlus").onclick=()=>{detailQty=Math.min(20,Math.max(1,Number((products.find(x=>String(x.id)===String(detailId))||{}).stock)||20),detailQty+1);$("#ppQtyValue").textContent=detailQty;};
   const rel=products.filter(x=>normCategory(x.category)===cat&&String(x.id)!==String(p.id)).slice(0,4);
   $("#relatedGrid").innerHTML=rel.map(cardHTML).join("");
+  loadReviews(p);
   window.scrollTo(0,0);
 }
 function route(){
@@ -173,22 +175,39 @@ function route(){
 }
 function saveCart(){localStorage.setItem("gh-cart",JSON.stringify(cart));renderCart()}
 function cartTotal(){return cart.reduce((s,i)=>s+i.price*i.qty,0)}
+let appliedCoupon=null; // {code,discount}
+const couponDiscount=()=>appliedCoupon?Math.min(appliedCoupon.discount,cartTotal()):0;
+async function applyCoupon(code,msgEl){
+  const clean=String(code||"").trim().toUpperCase();
+  const say=(t,ok)=>{if(msgEl){msgEl.textContent=t;msgEl.style.color=ok?"#2e6b12":""}};
+  if(!clean){appliedCoupon=null;renderCart();say("");return}
+  if(!cart.length){say("Your cart is empty.");return}
+  try{
+    const res=await fetch("/api/coupon",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:clean,subtotal:cartTotal()})});
+    const data=await res.json().catch(()=>({}));
+    if(!data.ok){appliedCoupon=null;renderCart();say(data.configured===false?"Coupons are not active yet.":(data.error||"This coupon is not valid."));return}
+    appliedCoupon={code:data.code,discount:Number(data.discount)||0};
+    renderCart();say(`Coupon ${data.code} applied — you save ${money(appliedCoupon.discount)}.`,true);
+  }catch(_){say("Coupon check failed. Please try again.")}
+}
 function renderCart(){
-  $("#cartCount").textContent=cart.reduce((s,i)=>s+i.qty,0);const mc=$("#mobileCartCount");if(mc)mc.textContent=$("#cartCount").textContent;const sub=cartTotal(),del=cart.length?deliveryCharge():0;$("#cartTotal").textContent=money(sub);const cd=$("#cartDelivery");if(cd)cd.textContent=money(del);const cg=$("#cartGrand");if(cg)cg.textContent=money(sub+del);const cs=$("#checkoutSubtotal");if(cs)cs.textContent=money(sub);const cdel=$("#checkoutDelivery");if(cdel)cdel.textContent=money(del);$("#checkoutTotal").textContent=money(sub+del);const ca=$("#cartArea");if(ca)ca.value=deliveryArea;const ka=$("#checkoutArea");if(ka)ka.value=deliveryArea;
+  $("#cartCount").textContent=cart.reduce((s,i)=>s+i.qty,0);const mc=$("#mobileCartCount");if(mc)mc.textContent=$("#cartCount").textContent;const sub=cartTotal(),del=cart.length?deliveryCharge():0,disc=couponDiscount();$("#cartTotal").textContent=money(sub);const cd=$("#cartDelivery");if(cd)cd.textContent=money(del);const cg=$("#cartGrand");if(cg)cg.textContent=money(sub-disc+del);const cs=$("#checkoutSubtotal");if(cs)cs.textContent=money(sub);const cdel=$("#checkoutDelivery");if(cdel)cdel.textContent=money(del);$("#checkoutTotal").textContent=money(sub-disc+del);
+  for(const [row,val] of [["#cartDiscountRow","#cartDiscount"],["#checkoutDiscountRow","#checkoutDiscount"]]){const r=$(row);if(r)r.hidden=!disc;const v=$(val);if(v)v.textContent="− "+money(disc)}
+  for(const id of ["#cartCoupon","#checkoutCoupon"]){const inp=$(id);if(inp&&appliedCoupon&&document.activeElement!==inp)inp.value=appliedCoupon.code}const ca=$("#cartArea");if(ca)ca.value=deliveryArea;const ka=$("#checkoutArea");if(ka)ka.value=deliveryArea;
   $("#cartItems").innerHTML=cart.length?cart.map(i=>`<div class="cart-line"><div><b>${safe(i.name)}${i.color?" — "+safe(i.color):""}</b><small>${money(i.price)} each</small><div class="qty-controls"><button aria-label="Decrease quantity of ${safe(i.name)}" data-qty="${safe(i.id)}" data-color="${safe(i.color||"")}" data-delta="-1">−</button><span>${i.qty}</span><button aria-label="Increase quantity of ${safe(i.name)}" data-qty="${safe(i.id)}" data-color="${safe(i.color||"")}" data-delta="1">+</button></div></div><b>${money(i.price*i.qty)}</b></div>`).join(""):`<p class="empty-state">Your cart is waiting for something good.</p>`;
 }
 function openCart(){ $("#cartDrawer").classList.add("open");$("#overlay").classList.add("show");document.body.classList.add("drawer-open");$("#cartClose").focus() }
 function closeCart(){ $("#cartDrawer").classList.remove("open");if(!$("#categoryDrawer")?.classList.contains("open")){$("#overlay").classList.remove("show");document.body.classList.remove("drawer-open")}}
-function addToCart(id,color,qty=1){const p=products.find(x=>String(x.id)===String(id));if(!p||Number(p.stock)<=0)return;const c=color||((p.colors&&p.colors[0])||"");const found=cart.find(x=>String(x.id)===String(p.id)&&(x.color||"")===c);if(found)found.qty+=qty;else cart.push({id:p.id,name:p.name,color:c,price:Number(p.price),qty});saveCart();toast("Added to your cart")}
+function addToCart(id,color,qty=1){const p=products.find(x=>String(x.id)===String(id));if(!p||Number(p.stock)<=0)return;const c=color||((p.colors&&p.colors[0])||"");const cap=Math.max(1,Math.min(20,Number(p.stock)||1));const found=cart.find(x=>String(x.id)===String(p.id)&&(x.color||"")===c);const want=(found?found.qty:0)+qty;if(want>cap){toast(`Only ${cap} in stock for ${p.name}`)}if(found)found.qty=Math.min(cap,want);else cart.push({id:p.id,name:p.name,color:c,price:Number(p.price),qty:Math.min(cap,qty)});saveCart();toast("Added to your cart")}
 document.addEventListener("click",e=>{const w=e.target.closest("[data-wish]");if(w){e.stopPropagation();const id=String(w.dataset.wish);if(wishlist.includes(id)){wishlist=wishlist.filter(x=>x!==id);toast("Removed from wishlist")}else{wishlist.push(id);toast("Saved to wishlist")}localStorage.setItem("gh-wishlist",JSON.stringify(wishlist));renderProducts();renderSaved();return}const qv=e.target.closest("[data-quick]");if(qv){e.stopPropagation();openDetail(qv.dataset.quick);return}const b=e.target.closest("[data-add]");if(b){addToCart(b.dataset.add);if(isProductPage())openCart();return}const card=e.target.closest("[data-detail]");if(card&&card.dataset.slug)location.href="/product/"+card.dataset.slug;});
 document.addEventListener("keydown",e=>{if(e.key!=="Enter")return;const card=e.target.closest?.("[data-detail]");if(card&&card.dataset.slug)location.href="/product/"+card.dataset.slug;});
 $("#detailClose").onclick=()=>$("#productDialog").close();
 $("#detailAdd").onclick=()=>{addToCart(detailId,detailColor,detailQty);$("#productDialog").close();openCart()};
 $("#detailBuy") && ($("#detailBuy").onclick=()=>{addToCart(detailId,detailColor,detailQty);$("#productDialog").close();if(cart.length)$("#checkoutDialog").showModal();});
 $("#qtyMinus") && ($("#qtyMinus").onclick=()=>{detailQty=Math.max(1,detailQty-1);$("#qtyValue").textContent=detailQty});
-$("#qtyPlus") && ($("#qtyPlus").onclick=()=>{detailQty=Math.min(20,detailQty+1);$("#qtyValue").textContent=detailQty});
+$("#qtyPlus") && ($("#qtyPlus").onclick=()=>{detailQty=Math.min(20,Math.max(1,Number((products.find(x=>String(x.id)===String(detailId))||{}).stock)||20),detailQty+1);$("#qtyValue").textContent=detailQty});
 $("#productDialog").addEventListener("click",e=>{if(e.target.id==="productDialog")e.target.close()});
-$("#cartItems").addEventListener("click",e=>{const b=e.target.closest("[data-qty]");if(!b)return;const item=cart.find(x=>String(x.id)===b.dataset.qty&&(x.color||"")===(b.dataset.color||""));if(!item)return;item.qty+=Number(b.dataset.delta);if(item.qty<=0)cart=cart.filter(x=>x!==item);saveCart()});
+$("#cartItems").addEventListener("click",e=>{const b=e.target.closest("[data-qty]");if(!b)return;const item=cart.find(x=>String(x.id)===b.dataset.qty&&(x.color||"")===(b.dataset.color||""));if(!item)return;const prod=products.find(x=>String(x.id)===String(item.id));const cap=prod?Math.max(1,Math.min(20,Number(prod.stock)||20)):20;item.qty+=Number(b.dataset.delta);if(item.qty>cap){item.qty=cap;toast(`Only ${cap} in stock`)}if(item.qty<=0)cart=cart.filter(x=>x!==item);saveCart()});
 $("#cartOpen").onclick=openCart;$("#cartClose").onclick=closeCart;$("#overlay").onclick=()=>{closeCart();closeMenu()};
 function pickCategory(e){const b=e.target.closest("[data-category]");if(!b)return;if(isProductPage()){location.href="/?category="+encodeURIComponent(b.dataset.category);return}setCategory(b.dataset.category);closeMenu();$("#products").scrollIntoView({behavior:"smooth"})}
 $("#categoryGrid").addEventListener("click",pickCategory);
@@ -250,6 +269,8 @@ document.addEventListener("click",e=>{if(!e.target.closest(".search"))closeSugge
     if(m.delivery_area)setArea(m.delivery_area);}}
  }catch(_){}
 })();
+$("#cartCouponApply")?.addEventListener("click",()=>applyCoupon($("#cartCoupon")?.value,$("#cartCouponMsg")));
+$("#checkoutCouponApply")?.addEventListener("click",()=>applyCoupon($("#checkoutCoupon")?.value,$("#checkoutCouponMsg")));
 $("#cartArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutArea")?.addEventListener("change",e=>setArea(e.target.value));$("#checkoutOpen").onclick=()=>{if(!cart.length){toast("Your cart is empty");return}closeCart();renderCart();$("#checkoutDialog").showModal()};
 function resetCheckoutState(){const b=$("#placeOrderButton");if(b){b.disabled=false;b.textContent="Place order →"}const a=$("#orderSuccessActions");if(a){a.hidden=true;a.style.display="none"}const m=$("#checkoutMessage");if(m){m.textContent="";m.style.color=""}}
 $("#checkoutClose").onclick=()=>{$("#checkoutDialog").close();resetCheckoutState()};
@@ -283,15 +304,24 @@ $("#checkoutForm").addEventListener("submit",async e=>{
     if(!fresh||fresh.length!==ids.length)throw new Error("One or more products are unavailable.");
     let total=0;
     for(const i of cart){const p=fresh.find(x=>String(x.id)===String(i.id));const qty=Math.max(1,Math.min(20,Number(i.qty)||1));if(!p.active||Number(p.stock)<qty)throw new Error(`Insufficient stock for ${p.name}.`);total+=Number(p.price)*qty}
-    if(total<=0||total>1000000)throw new Error("Invalid order total.");const grand=total+deliveryCharge();$("#checkoutTotal").textContent=money(grand);const cs2=$("#checkoutSubtotal");if(cs2)cs2.textContent=money(total);const cd2=$("#checkoutDelivery");if(cd2)cd2.textContent=money(deliveryCharge());
-    const {data,error}=await supabase.rpc("create_cod_order_v2",{p_customer_name:name,p_phone:phone,p_address:address,p_email:email,p_items:cart.map(i=>({product_id:i.id,quantity:Math.max(1,Math.min(20,Number(i.qty)||1))})),p_delivery_area:deliveryArea});
+    if(total<=0||total>1000000)throw new Error("Invalid order total.");const disc=appliedCoupon?Math.min(appliedCoupon.discount,total):0;const grand=total-disc+deliveryCharge();$("#checkoutTotal").textContent=money(grand);const cs2=$("#checkoutSubtotal");if(cs2)cs2.textContent=money(total);const cd2=$("#checkoutDelivery");if(cd2)cd2.textContent=money(deliveryCharge());
+    const itemsPayload=cart.map(i=>({product_id:i.id,quantity:Math.max(1,Math.min(20,Number(i.qty)||1))}));
+    let data,error;
+    if(appliedCoupon){
+      // Coupon orders need create_cod_order_v3 (validates + stores discount).
+      ({data,error}=await supabase.rpc("create_cod_order_v3",{p_customer_name:name,p_phone:phone,p_address:address,p_email:email,p_items:itemsPayload,p_delivery_area:deliveryArea,p_coupon:appliedCoupon.code}));
+      if(error&&/create_cod_order_v3|schema cache|Could not find/i.test(error.message||""))throw new Error("Coupon checkout is not active yet. Please remove the coupon to place your order, or WhatsApp us and we will apply it manually.");
+    }else{
+      ({data,error}=await supabase.rpc("create_cod_order_v2",{p_customer_name:name,p_phone:phone,p_address:address,p_email:email,p_items:itemsPayload,p_delivery_area:deliveryArea}));
+    }
     if(error)throw error;
     const row=Array.isArray(data)?data[0]:data;
     if(!row?.order_number)throw new Error("Order could not be confirmed.");
-    const conf={order_number:row.order_number,subtotal:Number(row.subtotal),delivery_charge:Number(row.delivery_charge),total:Number(row.total)};
+    const conf={order_number:row.order_number,subtotal:Number(row.subtotal),delivery_charge:Number(row.delivery_charge),discount:Number(row.discount||0),coupon:row.coupon||"",total:Number(row.total)};
     localStorage.setItem("gh-profile",JSON.stringify({name,phone,address:addressRaw,email}));
-    msg.style.color="#2e6b12";msg.textContent=`Order received! Reference: ${conf.order_number}. Subtotal ${money(conf.subtotal)} + delivery ${money(conf.delivery_charge)} (${areaLabel()}) = Total ${money(conf.total)} — Cash on Delivery. We will call/WhatsApp ${phone} to confirm. Track it anytime at gadgethobe.com/account with your order number + phone.`;
-    cart=[];saveCart();
+    msg.style.color="#2e6b12";msg.textContent=`Order received! Reference: ${conf.order_number}. Subtotal ${money(conf.subtotal)}${conf.discount?` − coupon ${conf.coupon} ${money(conf.discount)}`:""} + delivery ${money(conf.delivery_charge)} (${areaLabel()}) = Total ${money(conf.total)} — Cash on Delivery. We will call/WhatsApp ${phone} to confirm. Track it anytime at gadgethobe.com/account with your order number + phone.`;
+    cart=[];appliedCoupon=null;saveCart();
+    try{supabase.from("abandoned_carts").update({recovered:true,updated_at:new Date().toISOString()}).eq("phone",phone).then(()=>{},()=>{})}catch(_){}
     const ct=$("#checkoutTotal");if(ct)ct.textContent=money(conf.total);const cs3=$("#checkoutSubtotal");if(cs3)cs3.textContent=money(conf.subtotal);const cd3=$("#checkoutDelivery");if(cd3)cd3.textContent=money(conf.delivery_charge);
     try{formEl?.reset()}catch(_){}
     orderPlaced=true;btn.disabled=true;btn.textContent="Order placed ✓";const sa=$("#orderSuccessActions");if(sa){sa.hidden=false;sa.style.display="flex"}
@@ -376,3 +406,46 @@ function renderFeatured(){
     $("#checkoutArea")?.addEventListener("change",checkArea);
   }
 })();
+
+/* ---- Phase 4: abandoned cart capture + product reviews ---- */
+(function(){
+  let timer=null,lastKey="";
+  const phoneEl=()=>document.querySelector('#checkoutForm [name="phone"]');
+  async function capture(){
+    if(!supabase||!cart.length)return;
+    const phone=String(phoneEl()?.value||"").trim();
+    if(!/^01\d{9}$/.test(phone))return;
+    const name=String(document.querySelector('#checkoutForm [name="customer_name"]')?.value||"").trim();
+    const payload={phone,customer_name:name||null,items:cart.map(i=>({id:i.id,name:i.name,color:i.color||"",price:i.price,qty:i.qty})),total:cartTotal()-couponDiscount()+deliveryCharge(),recovered:false,updated_at:new Date().toISOString()};
+    const key=phone+JSON.stringify(payload.items)+payload.total;
+    if(key===lastKey)return; lastKey=key;
+    try{await supabase.from("abandoned_carts").upsert(payload,{onConflict:"phone"})}catch(_){}
+  }
+  const schedule=()=>{clearTimeout(timer);timer=setTimeout(capture,60000)};
+  document.addEventListener("input",e=>{if(e.target.closest&&e.target.closest("#checkoutForm"))schedule()});
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")capture()});
+  window.addEventListener("pagehide",capture);
+})();
+
+let reviewsForId=null;
+async function loadReviews(p){
+  const box=$("#ppReviewList"); if(!box||!p)return;
+  reviewsForId=p.id;
+  if(!supabase||!/^[0-9a-f-]{36}$/i.test(String(p.id))){box.innerHTML='<p class="empty-state">No reviews yet. Be the first to review this product.</p>';return}
+  const {data,error}=await supabase.from("reviews").select("name,rating,comment,created_at").eq("product_id",p.id).eq("approved",true).order("created_at",{ascending:false}).limit(50);
+  if(error||!data?.length){box.innerHTML='<p class="empty-state">No reviews yet. Be the first to review this product.</p>';return}
+  const avg=(data.reduce((a,r)=>a+Number(r.rating||0),0)/data.length).toFixed(1);
+  box.innerHTML=`<p class="review-avg"><b>${avg} ★</b> from ${data.length} review${data.length>1?"s":""}</p>`+data.map(r=>`<article class="review-item"><b>${safe(r.name)}</b> <span class="review-stars">${"★".repeat(Math.max(1,Math.min(5,Number(r.rating)||5)))}</span><p>${safe(r.comment||"")}</p><small>${r.created_at?new Date(r.created_at).toLocaleDateString("en-BD",{dateStyle:"medium"}):""}</small></article>`).join("");
+}
+$("#ppReviewForm")?.addEventListener("submit",async e=>{
+  e.preventDefault();
+  const msg=$("#ppReviewMessage");msg.textContent="";msg.style.color="";
+  const p=products.find(x=>String(x.id)===String(detailId));
+  if(!supabase||!p||!/^[0-9a-f-]{36}$/i.test(String(p.id))){msg.textContent="Reviews are not available for this product yet.";return}
+  const f=new FormData(e.currentTarget);
+  const payload={product_id:p.id,product_name:p.name,name:String(f.get("review_name")||"").trim(),rating:Number(f.get("review_rating"))||5,comment:String(f.get("review_comment")||"").trim(),approved:false};
+  if(payload.name.length<2){msg.textContent="Please enter your name.";return}
+  const {error}=await supabase.from("reviews").insert(payload);
+  if(error){msg.textContent="Could not submit your review. Please try again.";return}
+  e.currentTarget.reset();msg.style.color="#2e6b12";msg.textContent="Thank you! Your review will appear after approval.";
+});

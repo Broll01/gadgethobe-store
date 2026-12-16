@@ -299,6 +299,8 @@ tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
       <a href="#" data-nav="staff">🧑‍💼 Sales Staff List</a>
       <a href="#" data-nav="coupons">🎟️ Coupons</a>
       <a href="#" data-nav="notices">📌 Notice Board</a>
+      <a href="#" data-nav="abandoned">🛒 Abandoned Carts</a>
+      <a href="#" data-nav="reviews">⭐ Reviews</a>
       <a href="/admin">🛠️ Product Admin</a>
       <div class="nav-label">Store</div>
       <a href="/">
@@ -419,6 +421,25 @@ tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
           <div style="text-align:right"><button class="btn btn-primary" id="noticeSaveBtn" type="button">Publish Notice</button></div>
         </div>
         <div class="card card-pad"><div id="noticeList"></div></div>
+      </section>
+
+      
+      <section id="abandonedView" class="hidden">
+        <nav class="breadcrumb"><span>Home</span><span class="sep">/</span><b>Abandoned Carts</b></nav>
+        <div class="page-head"><h2>Abandoned Carts</h2><span class="sub" id="abandonedSub">Checkout started but order not placed.</span>
+          <div style="margin-left:auto"><button type="button" class="btn btn-primary" id="abandonedReloadBtn">Reload &#10227;</button></div></div>
+        <div class="card table-card"><div class="table-scroll">
+          <table class="simple" aria-label="Abandoned carts"><thead><tr><th>Customer</th><th>Items</th><th>Total</th><th>Updated</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody id="abandonedRows"></tbody></table></div></div>
+      </section>
+
+      <section id="reviewsView" class="hidden">
+        <nav class="breadcrumb"><span>Home</span><span class="sep">/</span><b>Reviews</b></nav>
+        <div class="page-head"><h2>Product Reviews</h2><span class="sub" id="reviewsSub">Approve reviews before they show on the store.</span>
+          <div style="margin-left:auto"><button type="button" class="btn btn-primary" id="reviewsReloadBtn">Reload &#10227;</button></div></div>
+        <div class="card table-card"><div class="table-scroll">
+          <table class="simple" aria-label="Reviews"><thead><tr><th>Product</th><th>Customer</th><th>Rating</th><th>Comment</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody id="reviewRows"></tbody></table></div></div>
       </section>
 
       <section id="pendingView" class="hidden">
@@ -1144,6 +1165,6 @@ tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="/config.js"></script>
-<script type="module" src="/erp.js?v=20261216p"></script>
+<script type="module" src="/erp.js?v=20261216q"></script>
 </body>
 </html>

@@ -838,6 +838,8 @@ function showView(name) {
   $("#purchasesView").classList.toggle("hidden", name !== "purchases");
   $("#warrantyView").classList.toggle("hidden", name !== "warranty");
   $("#accountsView").classList.toggle("hidden", name !== "accounts");
+  $("#abandonedView").classList.toggle("hidden", name !== "abandoned");
+  $("#reviewsView").classList.toggle("hidden", name !== "reviews");
   sidebar.classList.remove("open"); scrim.classList.remove("show");
 }
 function backToList() {
@@ -1079,6 +1081,8 @@ document.querySelectorAll("[data-nav]").forEach(a =>
     if (nav === "staff") { showView("staff"); loadStaffView(); return; }
     if (nav === "coupons") { showView("coupons"); loadCoupons(); return; }
     if (nav === "notices") { showView("notices"); loadNotices(); return; }
+    if (nav === "abandoned") { showView("abandoned"); loadAbandoned(); return; }
+    if (nav === "reviews") { showView("reviews"); loadReviews(); return; }
     if (nav === "pending-products") { showView("pending"); loadPendingProducts(); return; }
     if (nav === "inventory") { showView("inventory"); loadInventory(); return; }
     if (nav === "purchases") { showView("purchases"); loadPurchases(); return; }
@@ -3362,3 +3366,64 @@ $("#plExportBtn").onclick = () => {
 
 
 roleCheck();
+
+/* ---------------- Abandoned carts + Reviews (Phase 4) ---------------- */
+async function loadAbandoned() {
+  const tbody = $("#abandonedRows");
+  tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted)">Loading…</td></tr>`;
+  const { data, error } = await db.from("abandoned_carts").select("*").order("updated_at", { ascending: false }).limit(200);
+  if (error) { tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted)">Could not load abandoned carts: ${esc(error.message)}</td></tr>`; return; }
+  const rows = data || [];
+  $("#abandonedSub").textContent = `${rows.filter(r => !r.recovered).length} waiting follow-up of ${rows.length} carts.`;
+  tbody.innerHTML = rows.length ? rows.map(r => {
+    const items = Array.isArray(r.items) ? r.items : [];
+    const itemText = items.map(i => `${esc(i.name || "Item")}${i.color ? " — " + esc(i.color) : ""} × ${Number(i.qty || i.quantity || 1)}`).join("<br>") || "—";
+    const waText = encodeURIComponent(`আসসালামু আলাইকুম${r.customer_name ? " " + r.customer_name : ""}, Gadgethobe থেকে বলছি। আপনার cart-এ ${items.map(i => i.name).filter(Boolean).join(", ") || "পণ্য"} রয়ে গেছে (মোট ${money(r.total)})। অর্ডারটি সম্পন্ন করতে চাইলে জানাবেন, আমরা সাহায্য করব।`);
+    return `<tr><td><b>${esc(r.customer_name || "—")}</b><br><span class="small">${esc(r.phone)}</span></td>
+      <td>${itemText}</td><td class="num"><b>${money(r.total)}</b></td>
+      <td>${r.updated_at ? new Date(r.updated_at).toLocaleString("en-BD", { dateStyle: "medium", timeStyle: "short" }) : "—"}</td>
+      <td>${r.recovered ? '<span class="pay-pill paid">Recovered</span>' : '<span class="pay-pill pending">Waiting</span>'}</td>
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+        <a class="btn btn-ghost" target="_blank" rel="noopener" href="https://wa.me/88${esc(r.phone)}?text=${waText}">WhatsApp</a>
+        <a class="btn btn-ghost" href="tel:${esc(r.phone)}">Call</a>
+        ${r.recovered ? "" : `<button type="button" class="btn btn-ghost" data-abandoned-recovered="${esc(r.id)}">Mark recovered</button>`}
+      </div></td></tr>`;
+  }).join("") : `<tr><td colspan="6" style="color:var(--muted)">No abandoned carts yet.</td></tr>`;
+  tbody.querySelectorAll("[data-abandoned-recovered]").forEach(b => b.onclick = async () => {
+    const { error } = await db.from("abandoned_carts").update({ recovered: true, updated_at: new Date().toISOString() }).eq("id", b.dataset.abandonedRecovered);
+    toast(error ? "Update failed: " + error.message : "Marked recovered.", !!error);
+    if (!error) loadAbandoned();
+  });
+}
+$("#abandonedReloadBtn") && ($("#abandonedReloadBtn").onclick = loadAbandoned);
+
+async function loadReviews() {
+  const tbody = $("#reviewRows");
+  tbody.innerHTML = `<tr><td colspan="7" style="color:var(--muted)">Loading…</td></tr>`;
+  const { data, error } = await db.from("reviews").select("*").order("created_at", { ascending: false }).limit(200);
+  if (error) { tbody.innerHTML = `<tr><td colspan="7" style="color:var(--muted)">Could not load reviews: ${esc(error.message)}</td></tr>`; return; }
+  const rows = data || [];
+  $("#reviewsSub").textContent = `${rows.filter(r => !r.approved).length} waiting approval of ${rows.length} reviews.`;
+  tbody.innerHTML = rows.length ? rows.map(r => `<tr>
+    <td><b>${esc(r.product_name || "—")}</b></td><td>${esc(r.name)}</td>
+    <td>${"★".repeat(Math.max(1, Math.min(5, Number(r.rating) || 5)))}</td>
+    <td>${esc(r.comment || "—")}</td>
+    <td>${r.created_at ? new Date(r.created_at).toLocaleDateString("en-BD", { dateStyle: "medium" }) : "—"}</td>
+    <td>${r.approved ? '<span class="pay-pill paid">Approved</span>' : '<span class="pay-pill pending">Pending</span>'}</td>
+    <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+      ${r.approved ? `<button type="button" class="btn btn-ghost" data-review-hide="${esc(r.id)}">Hide</button>`
+                   : `<button type="button" class="btn btn-primary" data-review-approve="${esc(r.id)}">Approve</button>`}
+      <button type="button" class="btn btn-ghost" data-review-delete="${esc(r.id)}">Delete</button>
+    </div></td></tr>`).join("") : `<tr><td colspan="7" style="color:var(--muted)">No reviews yet.</td></tr>`;
+  const act = async (id, patch, msg) => {
+    const q = patch === null ? db.from("reviews").delete().eq("id", id)
+                             : db.from("reviews").update(patch).eq("id", id);
+    const { error } = await q;
+    toast(error ? "Failed: " + error.message : msg, !!error);
+    if (!error) loadReviews();
+  };
+  tbody.querySelectorAll("[data-review-approve]").forEach(b => b.onclick = () => act(b.dataset.reviewApprove, { approved: true }, "Review approved."));
+  tbody.querySelectorAll("[data-review-hide]").forEach(b => b.onclick = () => act(b.dataset.reviewHide, { approved: false }, "Review hidden."));
+  tbody.querySelectorAll("[data-review-delete]").forEach(b => b.onclick = () => { if (confirm("Delete this review?")) act(b.dataset.reviewDelete, null, "Review deleted."); });
+}
+$("#reviewsReloadBtn") && ($("#reviewsReloadBtn").onclick = loadReviews);
