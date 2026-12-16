@@ -28,7 +28,7 @@ const SUB_STATUSES = ["", "Customer Confirmation", "Delivery Issue", "Duplicate 
   "Network Issue", "No Answer", "Price Issue", "Stock Out", "Test Order"];
 
 const BASE_COLS = "id,order_number,customer_name,phone,address,email,items,subtotal,delivery_area,delivery_charge,total,payment_method,payment_status,status,created_at";
-const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code,courier,pickup_date,shipping_total,shipping_paid,discount,extra_charge,coupon,total_paid,city,division,district,area";
+const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code,courier,pickup_date,shipping_total,shipping_paid,discount,extra_charge,coupon,total_paid,city,division,district,area,supervised_by,shipping_name,shipping_email,shipping_phone,shipping_city,shipping_address";
 const PRODUCT_SOURCES = ["Not found","In stock","Pre Order","DJ"];
 const PRODUCT_STATUSES = ["Ready","Not Ready","In Stock","Out of Stock"];
 
@@ -58,6 +58,8 @@ const itemName = x => x.product_name || x.name || "Item";
 const itemQty  = x => Number(x.quantity ?? x.qty ?? 1) || 1;
 const itemPrice = x => Number(x.price ?? x.unit_price ?? 0) || 0;
 const totalPaidOf = o => Number(o.total_paid ?? (String(o.payment_status||"").toLowerCase()==="paid" ? o.total : 0)) || 0;
+const cleanNote = n => String(n || "").split("\n").filter(l => !/^Shipping:/i.test(l.trim())).join("\n").trim();
+const orderTotal = o => Math.max(0, Number(o.subtotal ?? (Number(o.total||0)-Number(o.delivery_charge||0))) - Number(o.discount||0) + Number(o.extra_charge||0) + Number(o.shipping_total ?? o.delivery_charge ?? 0));
 const isPaid = o => String(o.payment_status || "").toLowerCase() === "paid" || totalPaidOf(o) >= Number(o.total||0) && Number(o.total||0) > 0;
 const payLabel = o => {
   const m = String(o.payment_method || "cod").toLowerCase();
@@ -419,12 +421,13 @@ $("#bulkApply").onclick = async () => {
 };
 
 /* Shared update: orders row + history insert. Returns true/false. */
-async function updateOrder(id, { status, sub_status, note, assigned_to }) {
+async function updateOrder(id, { status, sub_status, note, assigned_to, supervised_by }) {
   const patch = { status };
   if (erpColsOk) {
     if (sub_status !== undefined) patch.sub_status = sub_status || null;
     if (note !== undefined && note !== "") patch.order_notes = note;
     if (assigned_to !== undefined) patch.assigned_to = assigned_to || null;
+    if (supervised_by !== undefined) patch.supervised_by = supervised_by || null;
   }
   const { error } = await db.from("orders").update(patch).eq("id", id);
   if (error) {
@@ -538,13 +541,17 @@ function renderDetail(o) {
     infoItem("🗓️", "Ordered at", fmtDate(o.created_at).full);
 
   $("#deliveryInfo").innerHTML =
-    infoItem("📍", "Address", o.address) +
-    infoItem("🚚", "Delivery Area", areaLabel(o)) +
-    infoItem("📞", "Contact", o.phone);
+    infoItem("👤", "Name", o.shipping_name || o.customer_name) +
+    infoItem("📞", "Phone", o.shipping_phone || o.phone) +
+    infoItem("✉️", "Email", o.shipping_email || o.email) +
+    infoItem("📍", "Address", o.shipping_address || o.address) +
+    infoItem("🏙️", "City", o.shipping_city || o.city) +
+    infoItem("🚚", "Delivery Area", areaLabel(o));
 
   const noteEl = $("#noteText");
-  noteEl.textContent = o.order_notes || "No note added yet.";
-  noteEl.classList.toggle("empty-note", !o.order_notes);
+  const cleanedNote = cleanNote(o.order_notes);
+  noteEl.textContent = cleanedNote || "No note added yet.";
+  noteEl.classList.toggle("empty-note", !cleanedNote);
 
   $("#payDelInfo").innerHTML = [
     ["Payment Type", payLabel(o)],
@@ -563,7 +570,7 @@ function renderDetail(o) {
   $("#dNotes").value = "";
   $("#updateMessage").textContent = "";
   $("#miniHistory").innerHTML = "";
-  $("#dSupervised").value = localStorage.getItem("gh-supervised-" + o.id) || "";
+  $("#dSupervised").value = o.supervised_by || localStorage.getItem("gh-supervised-" + o.id) || "";
   $("#dCourier").value = o.courier || "";
   $("#dPickupDate").value = (o.pickup_date || "").slice(0, 10);
   $("#dShippingTotal").value = o.shipping_total ?? "";
@@ -576,6 +583,7 @@ function renderDetail(o) {
     ["Shipping Due", money(Math.max(0, Number(o.shipping_total||0) - Number(o.shipping_paid||0)))],
   ].map(([k, v]) => `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join("")
   : `<div class="empty" style="padding:28px"><div class="art">📭</div><p style="margin:0">No data</p></div>`;
+  loadPayments(o.id);
 }
 
 async function loadTimeline(orderId) {
@@ -619,12 +627,13 @@ $("#updateBtn").onclick = async () => {
   const sub = $("#dSubStatus").value;
   const note = $("#dNotes").value.trim();
   const assigned = $("#dAssigned").value.trim();
+  const supervised = $("#dSupervised").value.trim();
   const btn = $("#updateBtn");
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Updating…';
 
   const ok = await updateOrder(currentOrder.id, {
-    status, sub_status: sub, note, assigned_to: assigned,
+    status, sub_status: sub, note, assigned_to: assigned, supervised_by: supervised,
   });
 
   btn.disabled = false;
@@ -641,6 +650,7 @@ $("#updateBtn").onclick = async () => {
     status,
     sub_status: sub || null,
     assigned_to: assigned || null,
+    supervised_by: supervised || null,
     ...(note ? { order_notes: note } : {}),
   });
   renderDetail(currentOrder);
@@ -678,6 +688,8 @@ $("#courierUpdateBtn").onclick = async () => {
     shipping_total: Number($("#dShippingTotal").value) || 0,
     shipping_paid: Number($("#dShippingPaid").value) || 0,
   };
+  patch.delivery_charge = patch.shipping_total;
+  patch.total = orderTotal({ ...currentOrder, shipping_total: patch.shipping_total });
   const btn = $("#courierUpdateBtn");
   btn.disabled = true;
   const { error } = await db.from("orders").update(patch).eq("id", currentOrder.id);
@@ -686,19 +698,77 @@ $("#courierUpdateBtn").onclick = async () => {
   Object.assign(currentOrder, patch);
   await db.from("order_history").insert({
     order_id: currentOrder.id, status: currentOrder.status,
-    note: `Courier updated: ${patch.courier || "—"}, shipping ${money(patch.shipping_total)}, paid ${money(patch.shipping_paid)}`,
+    note: `Courier updated: ${patch.courier || "—"}, shipping ${money(patch.shipping_total)}, paid ${money(patch.shipping_paid)}, new total ${money(patch.total)}, due ${money(Math.max(0, patch.total - totalPaidOf(currentOrder)))}`,
     changed_by: user.email,
   });
   renderDetail(currentOrder);
   loadTimeline(currentOrder.id);
   toast("Courier charges updated.");
 };
-$("#dSupervised").addEventListener("change", e => {
-  if (currentOrder) localStorage.setItem("gh-supervised-" + currentOrder.id, e.target.value.trim());
+$("#dSupervised").addEventListener("change", async e => {
+  if (!currentOrder) return;
+  const val = e.target.value.trim();
+  const { error } = await db.from("orders").update({ supervised_by: val || null }).eq("id", currentOrder.id);
+  if (error) { toast("Supervised person save failed: " + error.message, true); return; }
+  currentOrder.supervised_by = val || null;
+  localStorage.removeItem("gh-supervised-" + currentOrder.id);
+  toast("Supervised person saved.");
 });
 
 /* ---------------- Make payment ---------------- */
+let editingPayment = null;
+async function recalcPaid(order) {
+  const { data, error } = await db.from("order_payments").select("amount").eq("order_id", order.id);
+  if (error) throw error;
+  const sum = (data || []).reduce((s, p) => s + Number(p.amount || 0), 0);
+  const patch = { total_paid: sum, payment_status: sum >= Number(order.total || 0) && sum > 0 ? "paid" : "pending" };
+  const { error: oErr } = await db.from("orders").update(patch).eq("id", order.id);
+  if (oErr) throw oErr;
+  Object.assign(order, patch);
+  return sum;
+}
+async function loadPayments(orderId) {
+  const wrap = $("#paymentHistory");
+  if (!wrap) return;
+  const { data, error } = await db.from("order_payments")
+    .select("id,amount,charge,payment_type,reference,note,payment_date,created_by,created_at")
+    .eq("order_id", orderId).order("created_at", { ascending: false });
+  if (error) { wrap.innerHTML = `<p style="color:var(--muted);margin:0">Payment history not available: ${esc(error.message)}</p>`; return; }
+  const rows = data || [];
+  if (!rows.length) { wrap.innerHTML = `<p style="color:var(--muted);margin:0">No payments recorded yet.</p>`; return; }
+  wrap.innerHTML = `<div style="overflow-x:auto"><table class="items"><thead><tr><th>Date</th><th>Type</th><th>Reference</th><th class="num">Amount</th><th class="num">Charge</th><th>Note</th><th>By</th><th></th></tr></thead>
+    <tbody>${rows.map(p => `<tr><td>${esc(fmtDate(p.payment_date || p.created_at).date)}</td><td>${esc(p.payment_type || "—")}</td>
+      <td>${esc(p.reference || "—")}</td><td class="num"><b>${money(p.amount)}</b></td><td class="num">${money(p.charge)}</td>
+      <td>${esc(p.note || "—")}</td><td>${esc(p.created_by || "—")}</td>
+      <td style="white-space:nowrap"><button type="button" class="btn btn-ghost" data-pay-edit="${p.id}">Edit</button>
+      <button type="button" class="btn btn-ghost" data-pay-del="${p.id}">Delete</button></td></tr>`).join("")}</tbody></table></div>`;
+  wrap.querySelectorAll("[data-pay-edit]").forEach(b => b.onclick = () => {
+    const p = rows.find(x => String(x.id) === b.dataset.payEdit);
+    editingPayment = p;
+    $("#paymentTitle").textContent = "Edit Payment";
+    $("#payFinalize").textContent = "Update Payment";
+    $("#payTotalLine").textContent = `Order ${currentOrder.order_number} · Total Amount ${money(currentOrder.total)} · Paid ${money(totalPaidOf(currentOrder))}`;
+    $("#payAmount").value = p.amount; $("#payCharge").value = p.charge || 0;
+    $("#payType").value = p.payment_type || ""; $("#payRef").value = p.reference || "";
+    $("#payNote").value = p.note || ""; $("#payDate").value = (p.payment_date || "").slice(0, 10);
+    $("#paymentBack").classList.add("show");
+  });
+  wrap.querySelectorAll("[data-pay-del]").forEach(b => b.onclick = async () => {
+    const p = rows.find(x => String(x.id) === b.dataset.payDel);
+    if (!await confirmDialog(`Delete payment of ${money(p.amount)} (${p.payment_type || ""} ${p.reference || ""})?`)) return;
+    const { error: dErr } = await db.from("order_payments").delete().eq("id", p.id);
+    if (dErr) { toast("Delete failed: " + dErr.message, true); return; }
+    try { await recalcPaid(currentOrder); } catch (e) { toast("Deleted but total recalc failed: " + e.message, true); }
+    await db.from("order_history").insert({ order_id: currentOrder.id, status: currentOrder.status,
+      note: `Payment deleted: ${money(p.amount)} via ${p.payment_type || "—"} (${p.reference || "—"})`, changed_by: user.email });
+    renderDetail(currentOrder); loadTimeline(currentOrder.id);
+    toast("Payment deleted.");
+  });
+}
 $("#makePaymentBtn").onclick = () => {
+  editingPayment = null;
+  $("#paymentTitle").textContent = "Make Payment";
+  $("#payFinalize").textContent = "Finalize Payment";
   if (!currentOrder) return;
   const due = Math.max(0, Number(currentOrder.total || 0) - totalPaidOf(currentOrder));
   $("#payTotalLine").textContent =
@@ -729,29 +799,30 @@ $("#paymentForm").addEventListener("submit", async e => {
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Processing…';
 
-  const { error: pErr } = await db.from("order_payments").insert({
-    order_id: currentOrder.id, amount, charge, payment_type: type,
-    reference: ref, note, payment_date: date, created_by: user.email,
-  });
+  const payPayload = { amount, charge, payment_type: type, reference: ref, note, payment_date: date };
+  let pErr = null;
+  if (editingPayment) {
+    ({ error: pErr } = await db.from("order_payments").update(payPayload).eq("id", editingPayment.id));
+  } else {
+    ({ error: pErr } = await db.from("order_payments").insert({ ...payPayload, order_id: currentOrder.id, created_by: user.email }));
+  }
   if (pErr) {
-    btn.disabled = false; btn.textContent = "Finalize Payment";
+    btn.disabled = false; btn.textContent = editingPayment ? "Update Payment" : "Finalize Payment";
     toast("Payment failed: " + pErr.message, true);
     return;
   }
-  const newPaid = totalPaidOf(currentOrder) + amount;
-  const patch = {
-    total_paid: newPaid,
-    payment_status: newPaid >= Number(currentOrder.total || 0) ? "paid" : "pending",
-  };
-  const { error: oErr } = await db.from("orders").update(patch).eq("id", currentOrder.id);
+  try { await recalcPaid(currentOrder); }
+  catch (e) {
+    btn.disabled = false; btn.textContent = editingPayment ? "Update Payment" : "Finalize Payment";
+    toast("Payment saved but order total update failed: " + e.message, true); return;
+  }
   btn.disabled = false; btn.textContent = "Finalize Payment";
-  if (oErr) { toast("Payment saved but order total update failed: " + oErr.message, true); return; }
-  Object.assign(currentOrder, patch);
   await db.from("order_history").insert({
     order_id: currentOrder.id, status: currentOrder.status,
-    note: `Payment received: ${money(amount)} via ${type} (${ref})`,
+    note: editingPayment ? `Payment updated: ${money(amount)} via ${type} (${ref})` : `Payment received: ${money(amount)} via ${type} (${ref})`,
     changed_by: user.email,
   });
+  editingPayment = null;
   $("#paymentBack").classList.remove("show");
   renderDetail(currentOrder);
   loadTimeline(currentOrder.id);
@@ -782,7 +853,7 @@ $("#viewOrderBtn").onclick = () => {
     <div class="kv"><span class="k">Total</span><span class="v">${money(o.total)}</span></div>
     <div class="kv"><span class="k">Total Paid</span><span class="v">${money(totalPaidOf(o))}</span></div>
     <div class="kv"><span class="k">Total Due</span><span class="v">${money(Math.max(0, Number(o.total||0) - totalPaidOf(o)))}</span></div>
-    ${o.order_notes ? `<div class="kv"><span class="k">Note</span><span class="v">${esc(o.order_notes)}</span></div>` : ""}`;
+    ${cleanNote(o.order_notes) ? `<div class="kv"><span class="k">Note</span><span class="v">${esc(cleanNote(o.order_notes))}</span></div>` : ""}`;
   $("#viewBack").classList.add("show");
 };
 $("#viewClose").onclick = () => $("#viewBack").classList.remove("show");
@@ -882,8 +953,14 @@ function fillEditForm(o) {
   $("#bDivision").value = o?.division || "";
   $("#bDistrict").value = o?.district || "";
   $("#bArea").value = o?.area || "";
-  $("#sameAsBilling").checked = true;
-  syncShipping();
+  const hasShipping = !!(o?.shipping_name || o?.shipping_phone || o?.shipping_address);
+  $("#sameAsBilling").checked = !hasShipping;
+  if (hasShipping) {
+    $("#sName").value = o.shipping_name || ""; $("#sEmail").value = o.shipping_email || "";
+    $("#sPhone").value = o.shipping_phone || ""; $("#sCity").value = o.shipping_city || "";
+    $("#sAddress").value = o.shipping_address || "";
+    ["sName","sEmail","sPhone","sCity","sAddress"].forEach(id => $("#" + id).disabled = false);
+  } else syncShipping();
   $("#eExtra").value = o?.extra_charge ?? 0;
   $("#eCourierCharge").value = o?.shipping_total ?? o?.delivery_charge ?? 0;
   $("#eCourierPaid").value = o?.shipping_paid ?? 0;
@@ -894,7 +971,7 @@ function fillEditForm(o) {
   $("#eSource").value = ["Website","Call","WhatsApp","Facebook","Referred","Old Client","Manual","App"].includes(o?.order_source)
     ? o.order_source : "Manual";
   $("#ePayType").value = ["cod","bkash","nagad","card","bank"].includes(o?.payment_method) ? o.payment_method : "cod";
-  $("#eNote").value = o?.order_notes || "";
+  $("#eNote").value = cleanNote(o?.order_notes);
   $("#prodSearch").value = "";
   $("#prodResults").classList.remove("show");
   renderEditItems();
@@ -953,11 +1030,7 @@ $("#editSaveBtn").onclick = async () => {
   if (!editItems.length) { toast("Add at least one product.", true); return; }
 
   const t = editTotalsCalc();
-  let note = $("#eNote").value.trim();
-  if (!$("#sameAsBilling").checked) {
-    const ship = `Shipping: ${$("#sName").value.trim()}, ${$("#sPhone").value.trim()}, ${$("#sAddress").value.trim()}${$("#sCity").value.trim() ? ", " + $("#sCity").value.trim() : ""}`;
-    note = note ? `${note}\n${ship}` : ship;
-  }
+  const note = cleanNote($("#eNote").value);
   const payload = {
     customer_name: name,
     email: $("#bEmail").value.trim() || null,
@@ -980,6 +1053,11 @@ $("#editSaveBtn").onclick = async () => {
     order_source: $("#eSource").value,
     payment_method: $("#ePayType").value,
     order_notes: note || null,
+    shipping_name: $("#sName").value.trim() || null,
+    shipping_email: $("#sEmail").value.trim() || null,
+    shipping_phone: $("#sPhone").value.trim() || null,
+    shipping_city: $("#sCity").value.trim() || null,
+    shipping_address: $("#sAddress").value.trim() || null,
   };
 
   const btn = $("#editSaveBtn");
@@ -990,7 +1068,7 @@ $("#editSaveBtn").onclick = async () => {
   if (editOrderId) {
     ({ data: saved, error } = await db.from("orders").update(payload).eq("id", editOrderId).select().single());
     if (error && /column|does not exist/i.test(error.message)) {
-      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_notes, ...base } = payload;
+      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
       ({ data: saved, error } = await db.from("orders").update(base).eq("id", editOrderId).select().single());
       if (!error) toast("Saved basic fields — run ERP SQL migration for full fields.", true);
     }
@@ -1003,7 +1081,7 @@ $("#editSaveBtn").onclick = async () => {
       payment_status: "unpaid",
     }).select().single());
     if (error && /column|does not exist/i.test(error.message)) {
-      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_notes, ...base } = payload;
+      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
       ({ data: saved, error } = await db.from("orders").insert({
         ...base, order_number: orderNumber, delivery_area: "inside", payment_status: "unpaid",
       }).select().single());
