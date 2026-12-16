@@ -28,7 +28,7 @@ const SUB_STATUSES = ["", "Customer Confirmation", "Delivery Issue", "Duplicate 
   "Network Issue", "No Answer", "Price Issue", "Stock Out", "Test Order"];
 
 const BASE_COLS = "id,order_number,customer_name,phone,address,email,items,subtotal,delivery_area,delivery_charge,total,payment_method,payment_status,status,created_at";
-const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code,courier,pickup_date,shipping_total,shipping_paid,discount,extra_charge,coupon,total_paid,city,division,district,area,supervised_by,shipping_name,shipping_email,shipping_phone,shipping_city,shipping_address,postcode,address2,delivery_instruction,shipping_postcode,shipping_address2,shipping_division,shipping_district,shipping_area";
+const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code,courier,pickup_date,shipping_total,shipping_paid,discount,extra_charge,coupon,total_paid,city,division,district,area,supervised_by,shipping_name,shipping_email,shipping_phone,shipping_city,shipping_address,postcode,address2,delivery_instruction,shipping_postcode,shipping_address2,shipping_division,shipping_district,shipping_area,followup_at,followup_note";
 const PRODUCT_SOURCES = ["Not found","In stock","Pre Order","DJ"];
 const PRODUCT_STATUSES = ["Inventory","Gadgethobe Shop","Care","Pickup-Dhaka","Pickup-Chattogram","Pickup-Khulna","Pickup-Rajshahi","Pickup-Sylhet"];
 
@@ -41,7 +41,8 @@ let selected = new Set();
 let currentOrder = null;
 let counts = {};
 let staffNames = [];
-let extraFilter = null; // "pre" | "failed" | null
+let extraFilter = null; // "pre" | "failed" | "followup" | null
+let waOrder = null;
 let editItems = [];
 let editOrderId = null; // null = add new
 
@@ -61,6 +62,10 @@ const totalPaidOf = o => Number(o.total_paid ?? (String(o.payment_status||"").to
 const cleanNote = n => String(n || "").split("\n").filter(l => !/^Shipping:/i.test(l.trim())).join("\n").trim();
 const orderTotal = o => Math.max(0, Number(o.subtotal ?? (Number(o.total||0)-Number(o.delivery_charge||0))) - Number(o.discount||0) + Number(o.extra_charge||0) + Number(o.shipping_total ?? o.delivery_charge ?? 0));
 const isPaid = o => String(o.payment_status || "").toLowerCase() === "paid" || totalPaidOf(o) >= Number(o.total||0) && Number(o.total||0) > 0;
+const payState = o => isPaid(o) ? "Paid" : (totalPaidOf(o) > 0 ? "Partial" : "Unpaid");
+const payPillCls = o => isPaid(o) ? "paid" : (totalPaidOf(o) > 0 ? "partial" : "unpaid");
+const dueOf = o => Math.max(0, Number(o.total || 0) - totalPaidOf(o));
+const bdPhone = v => { const d = String(v || "").replace(/\D/g, ""); return d.startsWith("880") ? d : d.startsWith("0") ? "88" + d : d; };
 const payLabel = o => {
   const m = String(o.payment_method || "cod").toLowerCase();
   const name = m === "cod" ? "Cash on Delivery" : m === "bkash" ? "bKash" : m === "card" ? "Card" : (o.payment_method || "—");
@@ -157,7 +162,7 @@ function buildStatusRadios() {
     chip.className = "radio-chip";
     chip.innerHTML = `<input type="radio" name="statusFilter" value="${value}" ${value === "all" ? "checked" : ""}>
       ${esc(label)} <span class="count" data-count="${value}">(–)</span>`;
-    chip.querySelector("input").addEventListener("change", () => { page = 1; loadOrders(); });
+    chip.querySelector("input").addEventListener("change", () => { extraFilter = null; page = 1; loadCounts(); loadOrders(); });
     wrap.appendChild(chip);
   }
   renderCounts();
@@ -170,14 +175,16 @@ function renderCounts() {
 }
 async function loadCounts() {
   counts = {};
+  const from = $("#fFrom")?.value, to = $("#fTo")?.value;
+  const dateQ = q => { if (from) q = q.gte("created_at", from + "T00:00:00"); if (to) q = q.lte("created_at", to + "T23:59:59"); return q; };
   const jobs = FILTER_STATUSES.map(async ([status]) => {
-    const { count, error } = await db.from("orders")
-      .select("id", { count: "exact", head: true }).eq("status", status);
+    const { count, error } = await dateQ(db.from("orders")
+      .select("id", { count: "exact", head: true }).eq("status", status));
     counts[status] = error ? null : (count || 0);
   });
   jobs.push((async () => {
-    const { count, error } = await db.from("orders")
-      .select("id", { count: "exact", head: true });
+    const { count, error } = await dateQ(db.from("orders")
+      .select("id", { count: "exact", head: true }));
     counts.all = error ? null : (count || 0);
   })());
   await Promise.all(jobs);
@@ -197,7 +204,7 @@ async function loadStaff() {
 function statusFilterValue() {
   return document.querySelector('input[name="statusFilter"]:checked')?.value || "all";
 }
-function applyFilters(q) {
+function applyFilters(q, opts = {}) {
   const clean = v => v.replace(/[%_,()]/g, "");
   const info = clean($("#fInfo").value.trim());
   const contact = clean($("#fContact").value.trim());
@@ -209,13 +216,17 @@ function applyFilters(q) {
   const status = statusFilterValue();
 
   if (extraFilter === "failed") q = q.eq("status", "cancelled");
-  else if (extraFilter === "pre" && erpColsOk) q = q.or("sub_status.ilike.%Pre Order%,status.eq.pending");
+  else if (extraFilter === "followup" && erpColsOk) {
+    const end = new Date(); end.setHours(23, 59, 59, 999);
+    q = q.in("status", ["pending", "confirmed"]).not("followup_at", "is", null).lte("followup_at", end.toISOString());
+  }
+  else if (extraFilter === "pre") { /* item-level Pre Order: client-filtered in loadOrders */ }
   else if (status !== "all") q = q.eq("status", status);
   if (orderId) q = q.ilike("order_number", `%${orderId}%`);
   if (contact) q = q.ilike("phone", `%${contact}%`);
-  if (info) q = q.or(`customer_name.ilike.%${info}%,email.ilike.%${info}%`);
+  if (info && !opts.clientInfo) q = q.or(`customer_name.ilike.%${info}%,email.ilike.%${info}%,phone.ilike.%${info}%,order_number.ilike.%${info}%`);
   if (erpColsOk) {
-    if (serial) q = q.ilike("serial_code", `%${serial}%`);
+    if (serial && !opts.clientSerial) q = q.ilike("serial_code", `%${serial}%`);
     if (staff) q = q.eq("assigned_to", staff);
     if (source) q = q.eq("order_source", source);
     if (concern) q = q.eq("order_concern", concern);
@@ -226,12 +237,14 @@ function applyFilters(q) {
   if (to) q = q.lte("created_at", to + "T23:59:59");
   return q;
 }
-$("#filterForm").addEventListener("submit", e => { e.preventDefault(); page = 1; loadOrders(); });
+$("#filterForm").addEventListener("submit", e => { e.preventDefault(); page = 1; loadCounts(); loadOrders(); });
 $("#resetBtn").onclick = () => {
+  extraFilter = null;
   $("#filterForm").reset();
   const all = document.querySelector('input[name="statusFilter"][value="all"]');
   if (all) all.checked = true;
   page = 1;
+  loadCounts();
   loadOrders();
 };
 $("#reloadBtn").onclick = () => { loadStaff(); loadCounts(); loadOrders(); };
@@ -251,14 +264,20 @@ async function loadOrders() {
   updateBulkBar();
   $("#checkAll").checked = false;
 
+  const infoQ = $("#fInfo").value.trim().toLowerCase();
+  const serialQ = $("#fSerial").value.trim().toLowerCase();
+  const clientMode = extraFilter === "pre" || !!serialQ || !!infoQ;
   const from = (page - 1) * pageSize, to = from + pageSize - 1;
-  const run = cols => applyFilters(
-    db.from("orders").select(cols, { count: "exact" })
-      .order("created_at", { ascending: false }).range(from, to)
-  );
+  const run = cols => {
+    let q = applyFilters(
+      db.from("orders").select(cols, { count: "exact" })
+        .order(extraFilter === "followup" ? "followup_at" : "created_at", { ascending: extraFilter === "followup" }),
+      { clientInfo: !!infoQ, clientSerial: !!serialQ });
+    return clientMode ? q.limit(1000) : q.range(from, to);
+  };
 
   let { data, count, error } = await run(erpColsOk ? ERP_COLS : BASE_COLS);
-  if (error && erpColsOk && /sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|column/i.test(error.message)) {
+  if (error && erpColsOk && /sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|followup|column/i.test(error.message)) {
     erpColsOk = false;
     $("#schemaBanner").classList.add("show");
     ({ data, count, error } = await run(BASE_COLS));
@@ -273,10 +292,22 @@ async function loadOrders() {
     return;
   }
 
-  // Client-side product-name match for Order Info when name/email didn't cover it:
-  // (server already filtered by name/email; keep rows as returned)
-  orders = data || [];
-  totalCount = count || 0;
+  let rows = data || [];
+  if (clientMode) {
+    // NOTE: client-filtered views scan the newest 1000 matching rows, then paginate locally.
+    if (extraFilter === "pre") rows = rows.filter(o => itemsOf(o).some(x => (x.source || x.product_source) === "Pre Order"));
+    if (serialQ) rows = rows.filter(o => String(o.serial_code || "").toLowerCase().includes(serialQ)
+      || itemsOf(o).some(x => String(x.serial || x.serial_code || "").toLowerCase().includes(serialQ)));
+    if (infoQ) rows = rows.filter(o => [o.customer_name, o.email, o.phone, o.order_number]
+      .some(v => String(v || "").toLowerCase().includes(infoQ))
+      || itemsOf(o).some(x => itemName(x).toLowerCase().includes(infoQ)));
+    totalCount = rows.length;
+    if (page > Math.max(1, Math.ceil(totalCount / pageSize))) page = Math.max(1, Math.ceil(totalCount / pageSize));
+    orders = rows.slice((page - 1) * pageSize, page * pageSize);
+  } else {
+    orders = rows;
+    totalCount = count || 0;
+  }
   renderRows();
   renderPagination();
 }
@@ -286,6 +317,64 @@ function statusTag(o) {
   const sub = o.sub_status ? `<span class="sub-tag">${esc(o.sub_status)}</span>` : "";
   return `<span class="tag tag-${esc(o.status || "pending")}">${esc(label)}</span>${sub}`;
 }
+
+function contactBtns(o, big = false) {
+  const ph = bdPhone(o.phone);
+  if (!ph) return "";
+  return `<span class="act-btns"><a class="act-btn" href="tel:+${ph}">📞 Call</a>
+    <button type="button" class="act-btn wa" data-wa="${o.id}">💬 WhatsApp</button></span>`;
+}
+function waTemplate(o, kind) {
+  const due = dueOf(o).toLocaleString("en-BD"), total = Number(o.total || 0).toLocaleString("en-BD");
+  const name = o.customer_name || "গ্রাহক";
+  const prod = itemsOf(o).map(x => itemName(x)).join(", ");
+  const t = {
+    confirm: `আসসালামু আলাইকুম ${name}, Gadgethobe থেকে বলছি। আপনার অর্ডার ${o.order_number} (${prod}) কনফার্ম করা হয়েছে। মোট বিল ৳${total}। ধন্যবাদ।`,
+    payment: `আসসালামু আলাইকুম ${name}, Gadgethobe থেকে বলছি। আপনার অর্ডার ${o.order_number}-এর ৳${due} পেমেন্ট বাকি আছে। অনুগ্রহ করে পেমেন্ট সম্পন্ন করুন। ধন্যবাদ।`,
+    courier: `আসসালামু আলাইকুম ${name}, Gadgethobe থেকে বলছি। আপনার অর্ডার ${o.order_number} কুরিয়ারে (${o.courier || "কুরিয়ার"}) পাঠানো হয়েছে। ডেলিভারির সময় বাকি ৳${due} পরিশোধ করতে হবে। ধন্যবাদ।`,
+    followup: `আসসালামু আলাইকুম ${name}, Gadgethobe থেকে বলছি। আপনার অর্ডার ${o.order_number} সম্পর্কে জানতে চাচ্ছিলাম — অর্ডারটি কি কনফার্ম করবেন? জানালে উপকৃত হব। ধন্যবাদ।`,
+  };
+  return t[kind] || t.followup;
+}
+function openWa(o) { waOrder = o; $("#waBack").classList.add("show"); }
+document.querySelectorAll("[data-wa-template]").forEach(b => b.onclick = () => {
+  if (!waOrder) return;
+  const url = `https://wa.me/${bdPhone(waOrder.phone)}?text=${encodeURIComponent(waTemplate(waOrder, b.dataset.waTemplate))}`;
+  $("#waBack").classList.remove("show");
+  window.open(url, "_blank");
+});
+$("#waClose").onclick = () => $("#waBack").classList.remove("show");
+$("#waBack").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove("show"); });
+
+async function fetchCustomerOrders(phone) {
+  const digits = String(phone || "").replace(/\D/g, "").slice(-10);
+  if (!digits) return [];
+  const { data, error } = await db.from("orders")
+    .select(erpColsOk ? ERP_COLS : BASE_COLS)
+    .ilike("phone", `%${digits}%`).order("created_at", { ascending: false }).limit(50);
+  return error ? [] : (data || []);
+}
+function customerHistoryHtml(rows, currentId) {
+  const c = st => rows.filter(o => o.status === st).length;
+  const warn = (c("cancelled") + c("returned")) >= 2
+    ? `<p style="color:var(--red);font-weight:700;margin:0 0 10px">⚠️ এই গ্রাহকের ${c("cancelled") + c("returned")}টি অর্ডার cancelled/returned — সতর্ক থাকুন।</p>` : "";
+  return `${warn}<div class="kv"><span class="k">Total orders</span><span class="v">${rows.length}</span></div>
+    <div class="kv"><span class="k">Delivered</span><span class="v">${c("delivered")}</span></div>
+    <div class="kv"><span class="k">Cancelled</span><span class="v">${c("cancelled")}</span></div>
+    <div class="kv"><span class="k">Returned</span><span class="v">${c("returned")}</span></div>
+    ${rows.slice(0, 8).map(o => `<div class="kv"><span class="k">${esc(fmtDate(o.created_at).date)} · ${esc(o.order_number)}${o.id === currentId ? " (this)" : ""}</span>
+      <span class="v">${esc(STATUS_LABEL[o.status] || o.status)} · ${money(o.total)}</span></div>`).join("")}`;
+}
+async function openHistory(phone, name) {
+  $("#historyTitle").textContent = `Customer History — ${name || phone || ""}`;
+  $("#historyBody").innerHTML = `<p style="color:var(--muted)">Loading…</p>`;
+  $("#historyBack").classList.add("show");
+  const rows = await fetchCustomerOrders(phone);
+  $("#historyBody").innerHTML = rows.length ? customerHistoryHtml(rows, null)
+    : `<p style="color:var(--muted)">No previous orders for this number.</p>`;
+}
+$("#historyClose").onclick = () => $("#historyBack").classList.remove("show");
+$("#historyBack").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove("show"); });
 
 function renderRows() {
   const tbody = $("#orderRows");
@@ -307,26 +396,33 @@ function renderRows() {
       <td><span class="stack">${esc(d.date)}</span><span class="small">${esc(d.time)}</span></td>
       <td><span class="stack cust-name">${esc(o.customer_name || "—")}</span>
           <span class="stack small">${esc(o.phone || "")}</span>
-          ${o.email ? `<span class="stack small">${esc(o.email)}</span>` : ""}</td>
+          ${o.email ? `<span class="stack small">${esc(o.email)}</span>` : ""}
+          <a href="#" class="hist-link" data-history="${o.id}">History</a>
+          ${contactBtns(o)}</td>
       <td><span class="small" style="color:var(--ink)">${esc(o.address || "—")}</span>
           <span class="stack small">${esc(o.city || areaLabel(o))}</span>
           ${o.courier ? `<span class="courier-tag">🚚 ${esc(o.courier)}</span>` : ""}</td>
       <td>${products}</td>
       <td><span class="bill">${money(o.total)}</span><br>
-          <span class="pay-pill ${isPaid(o) ? "paid" : "unpaid"}">${esc(payLabel(o))} · ${isPaid(o) ? "Paid" : "Unpaid"}</span>
+          <span class="pay-pill ${payPillCls(o)}">${esc(payLabel(o))} · ${payState(o)}</span>
           <div class="bill-lines">Product <b>${money(o.subtotal ?? (Number(o.total||0)-Number(o.delivery_charge||0)))}</b><br>
           Shipping <b>${money(o.shipping_total ?? o.delivery_charge)}</b><br>Total <b>${money(o.total)}</b></div></td>
       <td><select class="assign-select" data-assign="${o.id}" aria-label="Assign staff">
             <option value="">Assign…</option>
             ${[...new Set([...staffNames, o.assigned_to].filter(Boolean))].map(n=>`<option ${n===o.assigned_to?"selected":""}>${esc(n)}</option>`).join("")}
             <option value="__new__">+ New name…</option>
-          </select>${statusTag(o)}</td>
+          </select>${statusTag(o)}
+          ${o.followup_at ? `<span class="fu-badge ${new Date(o.followup_at) < new Date() ? "overdue" : ""}">📞 Follow-up ${esc(fmtDate(o.followup_at).full)}</span>` : ""}</td>
       <td><button type="button" class="details-btn" data-open="${o.id}">Details</button></td>
     </tr>`;
   }).join("");
 
   tbody.querySelectorAll("[data-open]").forEach(el =>
     el.addEventListener("click", e => { e.preventDefault(); openDetail(el.dataset.open); }));
+  tbody.querySelectorAll("[data-history]").forEach(el =>
+    el.addEventListener("click", e => { e.preventDefault(); const o = orders.find(x => x.id === el.dataset.history); if (o) openHistory(o.phone, o.customer_name); }));
+  tbody.querySelectorAll("[data-wa]").forEach(el =>
+    el.addEventListener("click", () => { const o = orders.find(x => x.id === el.dataset.wa); if (o) openWa(o); }));
   tbody.querySelectorAll("[data-assign]").forEach(sel =>
     sel.addEventListener("change", async () => {
       let name = sel.value;
@@ -369,6 +465,53 @@ function renderPagination() {
   $("#pageButtons").querySelectorAll("[data-page]").forEach(b =>
     b.addEventListener("click", () => { page = Number(b.dataset.page); loadOrders(); window.scrollTo({top: 0, behavior: "smooth"}); }));
 }
+
+/* ---------------- Export CSV (Gadgethobe Order Sheet format) ---------------- */
+$("#exportBtn").onclick = async () => {
+  const btn = $("#exportBtn");
+  btn.disabled = true; btn.textContent = "Exporting…";
+  try {
+    const infoQ = $("#fInfo").value.trim().toLowerCase();
+    const serialQ = $("#fSerial").value.trim().toLowerCase();
+    let q = applyFilters(db.from("orders").select(erpColsOk ? ERP_COLS : BASE_COLS)
+      .order("created_at", { ascending: false }), { clientInfo: !!infoQ, clientSerial: !!serialQ });
+    const { data, error } = await q.limit(5000);
+    if (error) throw error;
+    let rows = data || [];
+    if (extraFilter === "pre") rows = rows.filter(o => itemsOf(o).some(x => (x.source || x.product_source) === "Pre Order"));
+    if (serialQ) rows = rows.filter(o => String(o.serial_code || "").toLowerCase().includes(serialQ)
+      || itemsOf(o).some(x => String(x.serial || x.serial_code || "").toLowerCase().includes(serialQ)));
+    if (infoQ) rows = rows.filter(o => [o.customer_name, o.email, o.phone, o.order_number]
+      .some(v => String(v || "").toLowerCase().includes(infoQ))
+      || itemsOf(o).some(x => itemName(x).toLowerCase().includes(infoQ)));
+    const cols = ["Order Id","Order place Date","Order Status","Order Placed On","Order Called By","Item Code",
+      "Product Name","Campaign/Coupon","Contact","Delivery VIA","Primary Payment Method","Remarks",
+      "Order Receiver","Cancellation Reason","Last Followup Date","Follow-up Call By","Mentor's feedback","Mentor's Name"];
+    const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [cols.map(cell).join(",")];
+    for (const o of rows) {
+      lines.push([
+        o.order_number, fmtDate(o.created_at).date, STATUS_LABEL[o.status] || o.status,
+        o.order_source || "", o.assigned_to || "",
+        itemsOf(o).map(x => x.code || x.product_code || "").filter(Boolean).join("; "),
+        itemsOf(o).map(x => `${itemName(x)} x${itemQty(x)}`).join("; "),
+        o.coupon || "", o.phone || "", o.courier || "", payLabel(o),
+        cleanNote(o.order_notes), o.assigned_to || "",
+        o.status === "cancelled" ? (o.sub_status || "") : "",
+        o.followup_at ? fmtDate(o.followup_at).full : "", o.assigned_to || "",
+        o.followup_note || "", o.supervised_by || "",
+      ].map(cell).join(","));
+    }
+    const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `gadgethobe-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast(`Exported ${rows.length} order(s).`);
+  } catch (e) { toast("Export failed: " + e.message, true); }
+  btn.disabled = false; btn.textContent = "Export CSV";
+};
 
 /* ---------------- Bulk update ---------------- */
 function fillStatusSelects() {
@@ -432,7 +575,7 @@ async function updateOrder(id, { status, sub_status, note, assigned_to, supervis
   }
   const { error } = await db.from("orders").update(patch).eq("id", id);
   if (error) {
-    if (/sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|column/i.test(error.message)) {
+    if (/sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|followup|column/i.test(error.message)) {
       erpColsOk = false;
       $("#schemaBanner").classList.add("show");
       const retry = await db.from("orders").update({ status }).eq("id", id);
@@ -495,7 +638,7 @@ function renderDetail(o) {
     ["Order ID", esc(o.order_number)],
     ["Assigned To", esc(o.assigned_to || "—")],
     ["Order Status", statusTag(o)],
-    ["Bill Payment Status", `<span class="pay-pill ${isPaid(o) ? "paid" : "unpaid"}">${isPaid(o) ? "Paid" : "Unpaid"}</span> <span style="font-size:13px;color:var(--muted)">${esc(payLabel(o))}</span>`],
+    ["Bill Payment Status", `<span class="pay-pill ${payPillCls(o)}">${payState(o)}</span> <span style="font-size:13px;color:var(--muted)">${esc(payLabel(o))}</span>`],
   ].map(([k, v]) => `<div class="cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
 
   const items = itemsOf(o);
@@ -558,7 +701,7 @@ function renderDetail(o) {
   $("#payDelInfo").innerHTML = [
     ["Payment Type", payLabel(o)],
     ["Delivery Area", areaLabel(o)],
-    ["Payment Status", isPaid(o) ? "Paid" : "Unpaid"],
+    ["Payment Status", payState(o)],
     ["Order Status", STATUS_LABEL[o.status] || o.status],
     ["Sub-status", o.sub_status || "None"],
     ["Order Source", o.order_source || "—"],
@@ -586,6 +729,20 @@ function renderDetail(o) {
   ].map(([k, v]) => `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join("")
   : `<div class="empty" style="padding:28px"><div class="art">📭</div><p style="margin:0">No data</p></div>`;
   loadPayments(o.id);
+  $("#detailContactActions").innerHTML = contactBtns(o, true);
+  $("#detailContactActions").querySelector("[data-wa]")?.addEventListener("click", () => openWa(currentOrder));
+  // Follow-up card
+  $("#fuAt").value = o.followup_at ? (() => { const d = new Date(o.followup_at); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); })() : "";
+  $("#fuNote").value = o.followup_note || "";
+  $("#fuLogNote").value = "";
+  loadFollowups(o.id);
+  // Customer history panel
+  $("#customerHistory").innerHTML = `<p style="color:var(--muted);margin:0">Loading…</p>`;
+  fetchCustomerOrders(o.phone).then(rows => {
+    if (currentOrder?.id !== o.id) return;
+    $("#customerHistory").innerHTML = rows.length ? customerHistoryHtml(rows, o.id)
+      : `<p style="color:var(--muted);margin:0">No previous orders for this number.</p>`;
+  });
 }
 
 async function loadTimeline(orderId) {
@@ -657,6 +814,7 @@ $("#updateBtn").onclick = async () => {
   });
   renderDetail(currentOrder);
   loadTimeline(currentOrder.id);
+  loadCounts();
   toast(`Order ${currentOrder.order_number} updated to ${STATUS_LABEL[status]}.`);
 };
 
@@ -672,7 +830,7 @@ document.querySelectorAll("[data-nav]").forEach(a =>
     document.querySelectorAll("[data-nav]").forEach(x => x.classList.toggle("active", x === a));
     const nav = a.dataset.nav;
     if (nav === "add") { openEdit(null); return; }
-    extraFilter = nav === "pre" ? "pre" : nav === "failed" ? "failed" : null;
+    extraFilter = nav === "pre" ? "pre" : nav === "failed" ? "failed" : nav === "followup" ? "followup" : null;
     const radioVal = nav === "failed" ? "cancelled" : "all";
     const r = document.querySelector(`input[name="statusFilter"][value="${radioVal}"]`);
     if (r) r.checked = true;
@@ -717,6 +875,47 @@ $("#dSupervised").addEventListener("change", async e => {
   toast("Supervised person saved.");
 });
 
+/* ---------------- Follow-up ---------------- */
+async function loadFollowups(orderId) {
+  const wrap = $("#fuHistory");
+  const { data, error } = await db.from("order_followups").select("*")
+    .eq("order_id", orderId).order("created_at", { ascending: false }).limit(20);
+  if (error) { wrap.innerHTML = `<p style="color:var(--muted);margin:0">Follow-up log not available: ${esc(error.message)}</p>`; return; }
+  const rows = data || [];
+  wrap.innerHTML = rows.length ? rows.map(f => `
+    <div class="kv"><span class="k">${esc(fmtDate(f.created_at).full)} · ${esc(f.created_by || "")}</span>
+    <span class="v">${esc(f.outcome || "—")}${f.note ? `<br><small style="font-weight:500;color:var(--muted)">${esc(f.note)}</small>` : ""}</span></div>`).join("")
+    : `<p style="color:var(--muted);margin:0">No call attempts logged yet.</p>`;
+}
+$("#fuSaveBtn").onclick = async () => {
+  if (!currentOrder) return;
+  const patch = {
+    followup_at: $("#fuAt").value ? new Date($("#fuAt").value).toISOString() : null,
+    followup_note: $("#fuNote").value.trim() || null,
+  };
+  const { error } = await db.from("orders").update(patch).eq("id", currentOrder.id);
+  if (error) { toast("Follow-up save failed: " + error.message, true); return; }
+  Object.assign(currentOrder, patch);
+  await db.from("order_history").insert({ order_id: currentOrder.id, status: currentOrder.status,
+    note: patch.followup_at ? `Follow-up set: ${fmtDate(patch.followup_at).full}${patch.followup_note ? " · " + patch.followup_note : ""}` : "Follow-up cleared",
+    changed_by: user.email });
+  loadTimeline(currentOrder.id);
+  toast("Follow-up saved.");
+};
+$("#fuLogBtn").onclick = async () => {
+  if (!currentOrder) return;
+  const outcome = $("#fuOutcome").value, note = $("#fuLogNote").value.trim();
+  const { error } = await db.from("order_followups").insert({
+    order_id: currentOrder.id, outcome, note: note || null, created_by: user.email });
+  if (error) { toast("Log failed: " + error.message, true); return; }
+  await db.from("order_history").insert({ order_id: currentOrder.id, status: currentOrder.status,
+    note: `Call attempt: ${outcome}${note ? " · " + note : ""}`, changed_by: user.email });
+  $("#fuLogNote").value = "";
+  loadFollowups(currentOrder.id);
+  loadTimeline(currentOrder.id);
+  toast("Call attempt logged.");
+};
+
 /* ---------------- Make payment ---------------- */
 let editingPayment = null;
 async function recalcPaid(order) {
@@ -724,6 +923,7 @@ async function recalcPaid(order) {
   if (error) throw error;
   const sum = (data || []).reduce((s, p) => s + Number(p.amount || 0), 0);
   const patch = { total_paid: sum, payment_status: sum >= Number(order.total || 0) && sum > 0 ? "paid" : "pending" };
+  if (patch.payment_status === "paid" && ["pending", "confirmed"].includes(order.status)) patch.status = "payment-received";
   const { error: oErr } = await db.from("orders").update(patch).eq("id", order.id);
   if (oErr) throw oErr;
   Object.assign(order, patch);
@@ -796,6 +996,12 @@ $("#paymentForm").addEventListener("submit", async e => {
   const note = $("#payNote").value.trim();
   const date = $("#payDate").value || null;
   if (!amount || !type || !ref || !note) { toast("Fill all required payment fields.", true); return; }
+  const alreadyPaid = totalPaidOf(currentOrder) - (editingPayment ? Number(editingPayment.amount || 0) : 0);
+  if (alreadyPaid + amount > Number(currentOrder.total || 0)) {
+    const okOver = await confirmDialog(
+      `This payment makes total paid ${money(alreadyPaid + amount)}, more than the order total ${money(currentOrder.total)}. Continue?`);
+    if (!okOver) return;
+  }
 
   const btn = $("#payFinalize");
   btn.disabled = true;
@@ -828,39 +1034,67 @@ $("#paymentForm").addEventListener("submit", async e => {
   $("#paymentBack").classList.remove("show");
   renderDetail(currentOrder);
   loadTimeline(currentOrder.id);
+  loadCounts();
   toast(`Payment of ${money(amount)} recorded.`);
 });
 
 /* ---------------- View Order ---------------- */
-$("#viewOrderBtn").onclick = () => {
+$("#viewOrderBtn").onclick = async () => {
   const o = currentOrder;
   if (!o) return;
   const items = itemsOf(o);
-  $("#viewTitle").textContent = `Order ${o.order_number}`;
+  const paid = totalPaidOf(o), due = dueOf(o);
+  const { data: pays } = await db.from("order_payments")
+    .select("amount,payment_type,reference,payment_date,created_at")
+    .eq("order_id", o.id).order("created_at", { ascending: true });
+  const shipAddr = [o.shipping_address || o.address, o.shipping_area || o.area,
+    o.shipping_city || o.city, o.shipping_postcode || o.postcode].filter(Boolean).join(", ");
+  $("#viewTitle").textContent = `Invoice — ${o.order_number}`;
   $("#viewSummary").innerHTML = `
-    <div class="kv"><span class="k">Customer</span><span class="v">${esc(o.customer_name || "—")} · ${esc(o.phone || "")}</span></div>
-    <div class="kv"><span class="k">Email</span><span class="v">${esc(o.email || "—")}</span></div>
-    <div class="kv"><span class="k">Address</span><span class="v">${esc(o.address || "—")}</span></div>
-    <div class="kv"><span class="k">Status</span><span class="v">${esc(STATUS_LABEL[o.status] || o.status)}${o.sub_status ? " · " + esc(o.sub_status) : ""}</span></div>
-    <div class="kv"><span class="k">Assigned to</span><span class="v">${esc(o.assigned_to || "—")}</span></div>
-    <div class="kv"><span class="k">Courier</span><span class="v">${esc(o.courier || "—")}</span></div>
-    <div class="kv"><span class="k">Ordered at</span><span class="v">${esc(fmtDate(o.created_at).full)}</span></div>
+  <div class="invoice" id="invoiceArea">
+    <div class="invoice-head">
+      <div><div class="invoice-logo">Gadget <span>হবে</span></div>
+        <div style="color:var(--muted);font-size:13px">gadgethobe.com · WhatsApp 01948807716</div></div>
+      <div class="invoice-meta"><b style="color:var(--navy);font-size:16px">INVOICE</b><br>
+        Invoice No: ${esc(o.order_number)}<br>Order Date: ${esc(fmtDate(o.created_at).full)}<br>
+        Status: ${esc(STATUS_LABEL[o.status] || o.status)}</div>
+    </div>
+    <div class="two-col" style="gap:14px">
+      <div><b>Billing</b><br>${esc(o.customer_name || "—")}<br>${esc(o.phone || "")}<br>${esc(o.email || "")}<br>${esc(o.address || "")}</div>
+      <div><b>Shipping</b><br>${esc(o.shipping_name || o.customer_name || "—")}<br>${esc(o.shipping_phone || o.phone || "")}<br>${esc(shipAddr)}</div>
+    </div>
     <table><thead><tr><th>Product</th><th>Code</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
-    <tbody>${items.map(x => `<tr><td>${esc(itemName(x))}<br><small>Color: ${esc(x.color || "Any")}, Variant: ${esc(x.variant || "Any")} | Source: ${esc(x.source || x.product_source || "—")} | ${esc(x.product_status || x.location || "—")}</small></td><td>${esc(x.product_code || x.code || "—")}</td>
-      <td>${money(itemPrice(x))}</td><td>${itemQty(x)}</td><td>${money(itemPrice(x) * itemQty(x))}</td></tr>`).join("")}</tbody></table>
+    <tbody>${items.map(x => `<tr><td>${esc(itemName(x))}<br><small>Color: ${esc(x.color || "Any")}, Variant: ${esc(x.variant || "Any")}${x.serial ? ` | Serial: ${esc(x.serial)}` : ""}</small></td>
+      <td>${esc(x.product_code || x.code || "—")}</td><td>${money(itemPrice(x))}</td><td>${itemQty(x)}</td>
+      <td>${money(itemPrice(x) * itemQty(x))}</td></tr>`).join("")}</tbody></table>
     <div class="kv"><span class="k">Subtotal</span><span class="v">${money(o.subtotal)}</span></div>
-    <div class="kv"><span class="k">Discount</span><span class="v">− ${money(o.discount)}</span></div>
+    <div class="kv"><span class="k">Discount${o.coupon ? ` (${esc(o.coupon)})` : ""}</span><span class="v">− ${money(o.discount)}</span></div>
     <div class="kv"><span class="k">Extra Charge</span><span class="v">${money(o.extra_charge)}</span></div>
-    <div class="kv"><span class="k">Courier charge</span><span class="v">${money(o.shipping_total ?? o.delivery_charge)}</span></div>
+    <div class="kv"><span class="k">Courier charge (${esc(o.courier || "—")})</span><span class="v">${money(o.shipping_total ?? o.delivery_charge)}</span></div>
     <div class="kv"><span class="k">Total</span><span class="v">${money(o.total)}</span></div>
-    <div class="kv"><span class="k">Total Paid</span><span class="v">${money(totalPaidOf(o))}</span></div>
-    <div class="kv"><span class="k">Total Due</span><span class="v">${money(Math.max(0, Number(o.total||0) - totalPaidOf(o)))}</span></div>
-    ${cleanNote(o.order_notes) ? `<div class="kv"><span class="k">Note</span><span class="v">${esc(cleanNote(o.order_notes))}</span></div>` : ""}`;
+    <div class="kv"><span class="k">Total Paid</span><span class="v">${money(paid)}</span></div>
+    <div class="kv"><span class="k">Total Due (COD)</span><span class="v">${money(due)}</span></div>
+    ${(pays || []).length ? `<b style="display:block;margin-top:12px">Payments</b>` + pays.map(pay =>
+      `<div class="kv"><span class="k">${esc(fmtDate(pay.payment_date || pay.created_at).date)} · ${esc(pay.payment_type || "")} ${esc(pay.reference || "")}</span>
+       <span class="v">${money(pay.amount)}</span></div>`).join("") : ""}
+    <div class="barcode"></div><div class="barcode-num">${esc(o.order_number)}</div>
+    <p style="color:var(--muted);font-size:12px;text-align:center">Thank you for shopping with Gadgethobe.</p>
+  </div>
+  <div class="label-box" id="labelArea">
+    <div class="invoice-logo" style="font-size:20px">Gadget <span>হবে</span></div>
+    <div style="margin-top:10px"><b>${esc(o.shipping_name || o.customer_name || "—")}</b><br>
+      ${esc(o.shipping_phone || o.phone || "")}<br>${esc(shipAddr)}</div>
+    <div class="kv"><span class="k">Courier</span><span class="v">${esc(o.courier || "—")}</span></div>
+    <div class="kv"><span class="k">Order</span><span class="v">${esc(o.order_number)}</span></div>
+    <div class="cod">COD Due: ${money(due)}</div>
+    <div class="barcode"></div><div class="barcode-num">${esc(o.order_number)}</div>
+  </div>`;
   $("#viewBack").classList.add("show");
 };
 $("#viewClose").onclick = () => $("#viewBack").classList.remove("show");
 $("#viewBack").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove("show"); });
-$("#viewPrint").onclick = () => window.print();
+$("#viewPrint").onclick = () => { document.body.classList.add("print-invoice"); window.print(); document.body.classList.remove("print-invoice"); };
+$("#viewPrintLabel").onclick = () => { document.body.classList.add("print-label"); window.print(); document.body.classList.remove("print-label"); };
 
 /* ---------------- Edit / Add Order (AG manual flow) ---------------- */
 const PRODUCT_LOCATIONS = ["Inventory","Gadgethobe Shop","Care","Pickup-Dhaka","Pickup-Chattogram","Pickup-Khulna","Pickup-Rajshahi","Pickup-Sylhet"];
@@ -958,10 +1192,14 @@ function renderEditItems() {
 }
 ["eExtra","eCourierCharge","eCourierPaid","eDiscount","eDiscountType"].forEach(id =>
   $("#" + id).addEventListener("input", renderEditItems));
+let appliedCoupon = "";
 $("#applyCouponBtn").onclick = () => {
-  const code = $("#eCoupon").value.trim();
+  const code = $("#eCoupon").value.trim().toUpperCase();
   if (!code) { toast("Enter a coupon code first.", true); return; }
-  toast(`Coupon "${code}" applied. Set the discount amount if needed.`);
+  if (!/^[A-Z0-9][A-Z0-9_-]{2,29}$/.test(code)) { toast("Coupon code format is not valid (letters/numbers, min 3 characters).", true); return; }
+  $("#eCoupon").value = code;
+  appliedCoupon = code;
+  toast(`Coupon "${code}" recorded on this order. Discount is manual — set the discount amount.`);
 };
 
 /* Select Product card */
@@ -1170,7 +1408,7 @@ function fillEditForm(o) {
   $("#eCourierCharge").value = o?.shipping_total ?? o?.delivery_charge ?? 0;
   $("#eCourierPaid").value = o?.shipping_paid ?? 0;
   $("#eDiscount").value = o?.discount ?? 0;
-  $("#eDiscountType").value = "Fixed";
+  $("#eDiscountType").value = o?.id ? (localStorage.getItem("gh-discount-type-" + o.id) || "Fixed") : "Fixed";
   $("#eCoupon").value = o?.coupon || "";
   $("#eDeliveryInstruction").value = o?.delivery_instruction || "";
   $("#eStatus").value = o?.status || "pending";
@@ -1236,6 +1474,18 @@ $("#editSaveBtn").onclick = async () => {
   if (editTotalsCalc().total <= 0) missing.push("Total amount (must be more than 0)");
   if (missing.length) { toast("Missing: " + missing.join(", "), true); return; }
 
+  if (!editOrderId) {
+    const prev = await fetchCustomerOrders($("#bPhone").value.trim());
+    const bad = prev.filter(o => ["cancelled", "returned"].includes(o.status)).length;
+    const names = editItems.map(x => itemName(x).toLowerCase());
+    const recentDup = prev.find(o => Date.now() - new Date(o.created_at).getTime() < 7 * 864e5
+      && itemsOf(o).some(x => names.includes(itemName(x).toLowerCase())));
+    if (bad >= 2 || recentDup) {
+      const okDup = await confirmDialog(
+        `${bad >= 2 ? `This customer has ${bad} cancelled/returned orders. ` : ""}${recentDup ? `Same phone ordered the same product recently (${recentDup.order_number}). ` : ""}Create this order anyway?`);
+      if (!okDup) return;
+    }
+  }
   const prevStatus = editOrderId ? currentOrder?.status : null;
   const t = editTotalsCalc();
   const note = cleanNote($("#eOrderNotes").value);
@@ -1269,6 +1519,7 @@ $("#editSaveBtn").onclick = async () => {
     order_source: $("#eSource").value,
     order_concern: $("#eConcern").value,
     payment_method: $("#ePayType").value,
+    serial_code: (editItems.find(x => x.serial)?.serial) || null,
     order_notes: note || null,
     shipping_name: same ? null : ($("#sName").value.trim() || null),
     shipping_email: same ? null : ($("#sEmail").value.trim() || null),
@@ -1291,7 +1542,7 @@ $("#editSaveBtn").onclick = async () => {
     const { city, division, district, area, postcode, address2, delivery_instruction, courier, pickup_date,
       discount, extra_charge, coupon, shipping_total, shipping_paid, sub_status, order_source, order_concern,
       order_notes, shipping_name, shipping_email, shipping_phone, shipping_division, shipping_city,
-      shipping_district, shipping_area, shipping_postcode, shipping_address, shipping_address2, ...base } = p;
+      shipping_district, shipping_area, shipping_postcode, shipping_address, shipping_address2, serial_code, ...base } = p;
     return base;
   };
   let saved = null, error = null;
@@ -1321,6 +1572,7 @@ $("#editSaveBtn").onclick = async () => {
     return;
   }
   saved = { ...payload, ...saved };
+  localStorage.setItem("gh-discount-type-" + saved.id, $("#eDiscountType").value);
 
   await db.from("order_history").insert({
     order_id: saved.id,
