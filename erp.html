@@ -327,7 +327,8 @@ table.simple td{padding:12px;border-bottom:1px solid #eef2f6;vertical-align:top}
           <div class="card card-pad"><h3 class="card-title"><span class="ico">🧭</span>Orders by source</h3><div id="dashSource"></div></div>
           <div class="card card-pad"><h3 class="card-title"><span class="ico">🧑‍💼</span>Orders by staff</h3><div id="dashStaff"></div></div>
           <div class="card card-pad"><h3 class="card-title"><span class="ico">⚠️</span>Low stock (≤ 3)</h3><div id="dashLowStock"></div></div>
-          <div class="card card-pad"><h3 class="card-title"><span class="ico">🚚</span>Courier reconciliation</h3><div id="dashCourier"></div></div>
+          <div class="card card-pad"><h3 class="card-title"><span class="ico">🚚</span>Courier reconciliation</h3><div id="dashCourier"></div>
+            <p class="form-msg" id="dashPathaoNote" style="margin-top:10px"></p></div>
           <div class="card card-pad"><h3 class="card-title"><span class="ico">🧾</span>Daily closing (today)</h3><div id="dashClosing"></div></div>
         </div>
       </section>
@@ -481,6 +482,7 @@ table.simple td{padding:12px;border-bottom:1px solid #eef2f6;vertical-align:top}
           <select id="bulkSubStatus" aria-label="Bulk sub-status"></select>
           <input id="bulkNote" type="text" placeholder="Note (optional)" aria-label="Bulk note">
           <button type="button" class="btn btn-primary" id="bulkApply">Apply to selected</button>
+          <button type="button" class="btn btn-ghost" id="bulkPathaoSync">Sync Pathao</button>
           <button type="button" class="btn btn-ghost" id="bulkClear">Clear</button>
         </div>
 
@@ -657,6 +659,24 @@ table.simple td{padding:12px;border-bottom:1px solid #eef2f6;vertical-align:top}
               <div class="field"><label for="dCodCollected">COD Collected</label>
                 <input id="dCodCollected" type="number" min="0" placeholder="Collected from customer"></div>
               <button class="btn btn-primary btn-block" id="courierUpdateBtn" type="button">Update ➤</button>
+              <div style="border-top:1px solid var(--border,#e5e7eb);margin-top:14px;padding-top:14px">
+                <h4 style="margin:0 0 10px">🛵 Pathao Courier</h4>
+                <p class="form-msg" id="pathaoCfgNote" style="margin:0 0 10px"></p>
+                <div class="field"><label for="ptWeight">Item Weight (kg)</label>
+                  <input id="ptWeight" type="number" min="0.1" step="0.1" value="0.5"></div>
+                <div class="field"><label for="ptDeliveryType">Delivery Type</label>
+                  <select id="ptDeliveryType"><option value="48">Normal (48)</option><option value="12">On Demand (12)</option></select></div>
+                <div class="field"><label for="ptCity">Recipient City</label>
+                  <select id="ptCity"><option value="">Load cities…</option></select></div>
+                <div class="field"><label for="ptZone">Recipient Zone</label>
+                  <select id="ptZone"><option value="">Select city first</option></select></div>
+                <div class="field"><label for="ptArea">Recipient Area</label>
+                  <select id="ptArea"><option value="">Select zone first</option></select></div>
+                <div class="field"><label for="ptCollect">Amount to Collect (COD)</label>
+                  <input id="ptCollect" type="number" min="0"></div>
+                <button class="btn btn-primary btn-block" id="pathaoBookBtn" type="button">Book on Pathao</button>
+                <button class="btn btn-ghost btn-block" id="pathaoSyncBtn" type="button" style="margin-top:8px">Sync Pathao Status</button>
+              </div>
             </div>
 
             <div class="card card-pad">
@@ -916,6 +936,6 @@ table.simple td{padding:12px;border-bottom:1px solid #eef2f6;vertical-align:top}
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="/config.js"></script>
-<script type="module" src="/erp.js?v=20261216l"></script>
+<script type="module" src="/erp.js?v=20261216m"></script>
 </body>
 </html>

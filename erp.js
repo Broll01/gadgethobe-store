@@ -756,6 +756,7 @@ async function loadDashboard() {
     ["Payments paid (orders placed today)", money(sum(today, totalPaidOf))],
     ["Refunds recorded", money(sum(all, o=>Number(o.refund_amount||0)))],
   ]);
+  loadPathaoDashNote();
 }
 $("#dashReloadBtn").onclick = loadDashboard;
 
@@ -893,6 +894,9 @@ function renderDetail(o) {
   $("#dConsignment").value = o.consignment_id || "";
   $("#dCourierStatus").value = o.courier_status || "";
   $("#dCodCollected").value = o.cod_collected ?? "";
+  $("#ptCollect").value = dueOf(o);
+  $("#pathaoSyncBtn").disabled = !o.consignment_id;
+  loadPathaoCities();
   const refundRelated = ["refund-request","pending-refund","refunded","returned","non-refundable"].includes(o.status)
     || o.refund_amount || o.return_condition;
   $("#refundCard").classList.toggle("hidden", !refundRelated);
@@ -1060,6 +1064,161 @@ $("#courierUpdateBtn").onclick = async () => {
   loadTimeline(currentOrder.id);
   toast("Courier charges updated.");
 };
+
+/* ---------------- Pathao Courier automation ---------------- */
+let pathaoCitiesLoaded = false;
+async function pathaoCall(action, payload = {}) {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session?.access_token) throw new Error("Not signed in");
+  const res = await fetch("/api/pathao", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({ action, ...payload }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data.configured === false) throw new Error("Pathao API credentials not configured — add PATHAO_CLIENT_ID / SECRET / USERNAME / PASSWORD in Cloudflare Pages settings.");
+  if (!res.ok || data.ok === false) throw new Error(data.error || data.message || `Pathao error (${res.status})`);
+  return data;
+}
+const ptList = data => data?.data?.data || data?.data || [];
+function fillSelect(sel, rows, idKey, nameKey, placeholder) {
+  sel.innerHTML = `<option value="">${esc(placeholder)}</option>` +
+    rows.map(r => `<option value="${esc(r[idKey])}">${esc(r[nameKey])}</option>`).join("");
+}
+async function loadPathaoCities() {
+  if (pathaoCitiesLoaded) return;
+  try {
+    const ping = await pathaoCall("ping").catch(e => ({ configured: false, error: e.message }));
+    $("#pathaoCfgNote").textContent = ping.configured
+      ? `Pathao connected${ping.stores ? ` · ${ping.stores} store(s)` : ""}`
+      : "Pathao not configured yet (API credentials pending).";
+    if (!ping.configured) return;
+    const data = await pathaoCall("cities");
+    fillSelect($("#ptCity"), ptList(data), "city_id", "city_name", "Select City");
+    // Preselect Dhaka-ish city matching order city if possible
+    const want = (currentOrder?.shipping_city || currentOrder?.city || "").toLowerCase();
+    const opt = [...$("#ptCity").options].find(o => o.text.toLowerCase() === want);
+    if (opt) { $("#ptCity").value = opt.value; loadPathaoZones(); }
+    pathaoCitiesLoaded = true;
+  } catch (e) {
+    $("#pathaoCfgNote").textContent = e.message;
+  }
+}
+async function loadPathaoZones() {
+  const cityId = $("#ptCity").value;
+  $("#ptZone").innerHTML = `<option value="">Loading…</option>`;
+  $("#ptArea").innerHTML = `<option value="">Select zone first</option>`;
+  if (!cityId) { $("#ptZone").innerHTML = `<option value="">Select city first</option>`; return; }
+  try {
+    const data = await pathaoCall("zones", { city_id: Number(cityId) });
+    fillSelect($("#ptZone"), ptList(data), "zone_id", "zone_name", "Select Zone");
+  } catch (e) { toast(e.message, true); }
+}
+async function loadPathaoAreas() {
+  const zoneId = $("#ptZone").value;
+  $("#ptArea").innerHTML = `<option value="">Loading…</option>`;
+  if (!zoneId) { $("#ptArea").innerHTML = `<option value="">Select zone first</option>`; return; }
+  try {
+    const data = await pathaoCall("areas", { zone_id: Number(zoneId) });
+    fillSelect($("#ptArea"), ptList(data), "area_id", "area_name", "Select Area");
+  } catch (e) { toast(e.message, true); }
+}
+$("#ptCity").onchange = loadPathaoZones;
+$("#ptZone").onchange = loadPathaoAreas;
+
+$("#pathaoBookBtn").onclick = async () => {
+  if (!currentOrder) return;
+  const o = currentOrder;
+  if (o.consignment_id && !await confirmDialog(`This order already has consignment ${o.consignment_id}. Book again on Pathao?`)) return;
+  const city = Number($("#ptCity").value), zone = Number($("#ptZone").value), area = Number($("#ptArea").value);
+  if (!city || !zone) { toast("Select Pathao city and zone first.", true); return; }
+  const btn = $("#pathaoBookBtn"); btn.disabled = true;
+  try {
+    const data = await pathaoCall("create", {
+      merchant_order_id: o.order_number,
+      recipient_name: o.shipping_name || o.customer_name,
+      recipient_phone: String(o.shipping_phone || o.phone || "").replace(/\D/g, "").slice(-11),
+      recipient_address: [o.shipping_address || o.address, o.shipping_address2 || o.address2, o.shipping_area || o.area].filter(Boolean).join(", "),
+      recipient_city: city, recipient_zone: zone, recipient_area: area || undefined,
+      delivery_type: Number($("#ptDeliveryType").value) || 48,
+      item_type: 2,
+      special_instruction: o.delivery_instruction || "",
+      item_quantity: itemsOf(o).reduce((s, x) => s + itemQty(x), 0) || 1,
+      item_weight: Number($("#ptWeight").value) || 0.5,
+      amount_to_collect: Number($("#ptCollect").value) || 0,
+      item_description: itemsOf(o).map(x => `${itemName(x)} x${itemQty(x)}`).join(", "),
+    });
+    const d = data.data || {};
+    const consignment = d.consignment_id || d.order_id || "";
+    const patch = { consignment_id: consignment || o.consignment_id, courier: "Pathao Courier",
+                    courier_status: d.order_status || "Pending" };
+    const { error } = await db.from("orders").update(patch).eq("id", o.id);
+    if (error) throw new Error("Booked on Pathao but ERP save failed: " + error.message);
+    Object.assign(o, patch);
+    await db.from("order_history").insert({ order_id: o.id, status: o.status,
+      note: `Booked on Pathao · Consignment ${consignment} · Collect ${money(Number($("#ptCollect").value) || 0)}`,
+      changed_by: user.email });
+    renderDetail(o); loadTimeline(o.id);
+    toast(`Pathao booked. Consignment: ${consignment}`);
+  } catch (e) { toast(e.message, true); }
+  btn.disabled = false;
+};
+
+function mapPathaoStatus(s) {
+  const v = String(s || "").toLowerCase();
+  if (v.includes("deliver")) return { courier: "Delivered", erp: "delivered" };
+  if (v.includes("return")) return { courier: "Returned", erp: "returned" };
+  if (v.includes("partial")) return { courier: "Partial", erp: null };
+  if (v.includes("pickup") || v.includes("picked")) return { courier: "Picked Up", erp: "shipped" };
+  if (v.includes("transit") || v.includes("hub") || v.includes("sort")) return { courier: "In Transit", erp: "shipped" };
+  return { courier: "Pending", erp: null };
+}
+async function syncPathaoOrder(o, askConfirm = true) {
+  if (!o.consignment_id) return false;
+  const data = await pathaoCall("info", { consignment_id: o.consignment_id });
+  const d = data.data || {};
+  const raw = d.order_status || d.status || "";
+  const mapped = mapPathaoStatus(raw);
+  const patch = { courier_status: mapped.courier };
+  if (mapped.erp && mapped.erp !== o.status) {
+    if (askConfirm && ["delivered", "returned"].includes(mapped.erp) &&
+        !await confirmDialog(`Pathao says "${raw}". Mark order ${o.order_number} as ${STATUS_LABEL[mapped.erp]}?`)) {
+      // still save courier_status only
+    } else patch.status = mapped.erp;
+  }
+  const { error } = await db.from("orders").update(patch).eq("id", o.id);
+  if (error) throw new Error(error.message);
+  Object.assign(o, patch);
+  await db.from("order_history").insert({ order_id: o.id, status: o.status,
+    note: `Pathao status sync: ${raw || mapped.courier}`, changed_by: user.email });
+  return true;
+}
+$("#pathaoSyncBtn").onclick = async () => {
+  if (!currentOrder?.consignment_id) { toast("No consignment ID yet — book on Pathao first.", true); return; }
+  const btn = $("#pathaoSyncBtn"); btn.disabled = true;
+  try {
+    await syncPathaoOrder(currentOrder, true);
+    renderDetail(currentOrder); loadTimeline(currentOrder.id); loadCounts();
+    toast("Pathao status synced: " + (currentOrder.courier_status || ""));
+  } catch (e) { toast(e.message, true); }
+  btn.disabled = false;
+};
+$("#bulkPathaoSync").onclick = async () => {
+  const rows = orders.filter(o => selected.has(o.id) && o.consignment_id);
+  if (!rows.length) { toast("Selected orders have no Pathao consignment ID.", true); return; }
+  let ok = 0;
+  for (const o of rows) { try { await syncPathaoOrder(o, false); ok++; } catch (e) { toast(`${o.order_number}: ${e.message}`, true); } }
+  toast(`Pathao synced ${ok}/${rows.length} orders.`);
+  loadOrders(); loadCounts();
+};
+async function loadPathaoDashNote() {
+  try {
+    const ping = await pathaoCall("ping");
+    $("#dashPathaoNote").textContent = ping.configured
+      ? `🛵 Pathao connected${ping.stores ? ` · ${ping.stores} store(s)` : ""}${ping.store_id ? ` · Store ID ${ping.store_id}` : ""}`
+      : "🛵 Pathao not configured — add PATHAO_CLIENT_ID / SECRET / USERNAME / PASSWORD in Cloudflare Pages environment variables.";
+  } catch (e) { $("#dashPathaoNote").textContent = "🛵 Pathao: " + e.message; }
+}
 
 /* ---------------- Refund / return, clone, delete ---------------- */
 $("#rfSaveBtn").onclick = async () => {
