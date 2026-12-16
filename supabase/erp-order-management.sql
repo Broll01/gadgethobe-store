@@ -98,3 +98,14 @@ create policy "admin_delete_order_payments" on public.order_payments
   using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
 
 notify pgrst, 'reload schema';
+
+-- Manual order flow columns (AG-style form) ---------------------------------
+alter table public.orders add column if not exists postcode text;
+alter table public.orders add column if not exists address2 text;
+alter table public.orders add column if not exists delivery_instruction text;
+alter table public.orders add column if not exists shipping_postcode text;
+alter table public.orders add column if not exists shipping_address2 text;
+alter table public.orders add column if not exists shipping_division text;
+alter table public.orders add column if not exists shipping_district text;
+alter table public.orders add column if not exists shipping_area text;
+notify pgrst, 'reload schema';

@@ -190,6 +190,22 @@ details.history-box summary{cursor:pointer;font-weight:800;color:var(--navy);pad
 .view-summary{font-size:13.5px}.view-summary table{width:100%;border-collapse:collapse;margin:12px 0}
 .view-summary th,.view-summary td{border-bottom:1px solid var(--line);padding:8px;text-align:left}
 @media(max-width:900px){.edit-grid{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr}.form-grid .wide{grid-column:span 1}}
+
+.ag-form{display:flex;flex-direction:column;gap:20px;max-width:980px;margin:0 auto}
+.sel-prod{display:flex;align-items:center;gap:14px;background:#f7fbf1;border:1px solid #ddeac9;border-radius:12px;padding:12px 14px;margin-bottom:16px}
+.sel-prod img{width:54px;height:54px;object-fit:contain;border-radius:10px;background:#fff;border:1px solid var(--line)}
+.sel-prod .noimg{width:54px;height:54px;border-radius:10px;background:#fff;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:24px;flex:0 0 auto}
+.prod-row{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px solid #eef2f6}
+.prod-row:last-child{border-bottom:0}
+.prod-row img{width:56px;height:56px;object-fit:contain;border-radius:10px;background:#fbfcfe;border:1px solid var(--line);flex:0 0 auto}
+.prod-row .noimg{width:56px;height:56px;border-radius:10px;background:#fbfcfe;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:24px;flex:0 0 auto}
+.prod-row .meta{color:var(--muted);font-size:12.5px;margin-top:3px}
+.prod-row .grow{flex:1;min-width:0}
+.prod-row .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.grand-total{text-align:right;font-size:19px;font-weight:800;color:var(--navy);margin-top:12px}
+.search-results button img{width:34px;height:34px;object-fit:contain;border-radius:7px;border:1px solid var(--line);background:#fff}
+.search-results button{align-items:center;gap:10px}
+@media(max-width:560px){.prod-row{flex-wrap:wrap}}
 @media print{body *{visibility:hidden}#viewModal,#viewModal *{visibility:visible}#viewModal{position:absolute;inset:0;background:#fff}.modal .actions{display:none}}
 @media(max-width:1250px){.filter-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:1100px){.filter-grid{grid-template-columns:repeat(2,1fr)}.status-row{flex-direction:column;align-items:stretch}.filter-actions{justify-content:flex-end}.detail-grid{grid-template-columns:1fr}.summary-strip{grid-template-columns:repeat(2,1fr)}.summary-strip .cell{border-bottom:1px solid var(--line)}}
@@ -469,91 +485,167 @@ details.history-box summary{cursor:pointer;font-weight:800;color:var(--navy);pad
         <div class="page-head">
           <button class="btn btn-ghost" id="editBackBtn" type="button">← Back</button>
           <h2 id="editTitle">Edit Order</h2>
-          <div style="margin-left:auto;display:flex;gap:10px">
-            <button class="btn btn-ghost" id="editResetBtn" type="button">Reset</button>
-            <button class="btn btn-primary" id="editSaveBtn" type="button">Update</button>
-          </div>
         </div>
-        <div class="edit-grid">
-          <div class="detail-col">
-            <div class="card card-pad">
-              <h3 class="card-title"><span class="ico">🛍️</span>Product Information</h3>
-              <div class="field"><label for="prodSearch">Search product to add</label>
-                <input id="prodSearch" type="search" placeholder="Type product name…">
-                <div class="search-results" id="prodResults"></div></div>
-              <div style="overflow-x:auto"><table class="items" aria-label="Edit items">
-                <thead><tr><th>Product</th><th class="num">Price</th><th>Quantity</th><th class="num">Total</th><th></th></tr></thead>
-                <tbody id="editItemRows"></tbody></table></div>
-              <div class="totals" id="editTotals"></div>
+        <div class="ag-form">
+          <!-- 1) Select Product -->
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">🔎</span>Select Product</h3>
+            <div class="field"><label for="prodSearch">Search Product</label>
+              <input id="prodSearch" type="search" placeholder="Type product name…" autocomplete="off">
+              <div class="search-results" id="prodResults"></div></div>
+            <div id="selProdPreview" class="sel-prod hidden"></div>
+            <div class="form-grid">
+              <div class="field"><label for="pCode">Product Code *</label><input id="pCode" placeholder="Product code"></div>
+              <div class="field"><label for="pSource">Product source *</label>
+                <select id="pSource"><option value="">Select Product Source</option><option>Not found</option><option>In stock</option><option>Pre Order</option><option>DJ</option></select></div>
+              <div class="field"><label for="pLocation">Product Status *</label>
+                <select id="pLocation"><option value="">Select Product Status</option><option>Inventory</option><option>Gadgethobe Shop</option><option>Care</option><option>Pickup-Dhaka</option><option>Pickup-Chattogram</option><option>Pickup-Khulna</option><option>Pickup-Rajshahi</option><option>Pickup-Sylhet</option></select></div>
+              <div class="field"><label for="pStockStatus">Status</label><input id="pStockStatus" readonly placeholder="—"></div>
+              <div class="field"><label for="pOriginalPrice">Original Price</label><input id="pOriginalPrice" type="number" readonly placeholder="0"></div>
+              <div class="field"><label for="pColor">Color</label><select id="pColor"><option>Any</option></select></div>
+              <div class="field"><label for="pVariant">Variant / Storage</label><select id="pVariant"><option>Any</option></select></div>
+              <div class="field"><label for="pSerial">Serial Code</label><input id="pSerial" placeholder="Serial code (optional)"></div>
+              <div class="field wide"><label for="pNote">Product note</label><input id="pNote" placeholder="Note for this product (optional)"></div>
+              <div class="field"><label for="pPrice">Product Price</label><input id="pPrice" type="number" min="0" placeholder="0"></div>
+              <div class="field"><label>Quantity</label>
+                <span class="qty-stepper"><button type="button" id="pQtyDec">−</button>
+                <input id="pQty" type="number" min="1" value="1" aria-label="Quantity">
+                <button type="button" id="pQtyInc">+</button></span></div>
             </div>
-            <div class="card card-pad">
-              <h3 class="card-title"><span class="ico">🧾</span>Billing Information</h3>
-              <div class="form-grid">
-                <div class="field"><label>Name</label><input id="bName"></div>
-                <div class="field"><label>Email</label><input id="bEmail" type="email"></div>
-                <div class="field"><label>Phone</label><input id="bPhone"></div>
-                <div class="field"><label>City</label><input id="bCity"></div>
-                <div class="field wide"><label>Address</label><input id="bAddress"></div>
-                <div class="field"><label>Division</label><select id="bDivision"><option value="">Select Division</option><option>Dhaka</option><option>Chattogram</option><option>Khulna</option><option>Rajshahi</option><option>Barishal</option><option>Sylhet</option><option>Rangpur</option><option>Mymensingh</option></select></div>
-                <div class="field"><label>District</label><input id="bDistrict"></div>
-                <div class="field"><label>Area</label><input id="bArea"></div>
-              </div>
+            <div style="text-align:right"><button class="btn btn-primary" id="addProductBtn" type="button">Add Product</button></div>
+          </div>
+
+          <!-- 2) Product List -->
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">🛍️</span>Product List</h3>
+            <div id="editItemRows"></div>
+          </div>
+
+          <!-- 3) Price and Status -->
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">💰</span>Price and Status</h3>
+            <div class="form-grid">
+              <div class="field"><label for="eStatus">Order status *</label><select id="eStatus"></select></div>
+              <div class="field"><label for="eSource">Order Source *</label>
+                <select id="eSource"><option value="">Select Order Source</option><option>Website</option><option>Call</option><option>WhatsApp</option><option>Facebook</option><option>Referred</option><option>Old Client</option><option>Manual</option><option>App</option></select></div>
+              <div class="field"><label for="eConcern">Order Concern</label>
+                <select id="eConcern"><option>Gadgethobe</option><option>Gadgethobe Computer</option></select></div>
+              <div class="field"><label for="eSubStatus">Sub-status</label><select id="eSubStatus"></select></div>
+              <div class="field"><label for="eSubTotal">Sub Total</label><input id="eSubTotal" type="number" readonly value="0"></div>
+              <div class="field"><label for="eCourierCharge">Shipping Total</label><input id="eCourierCharge" type="number" min="0" value="0"></div>
+              <div class="field"><label for="eDiscount">Discount</label><input id="eDiscount" type="number" min="0" value="0"></div>
+              <div class="field"><label for="eDiscountType">Discount Type</label>
+                <select id="eDiscountType"><option>Fixed</option><option>Percent</option></select></div>
+              <div class="field"><label for="eExtra">Ext. Charge</label><input id="eExtra" type="number" min="0" value="0"></div>
+              <div class="field"><label for="eCourierPaid">Courier Paid</label><input id="eCourierPaid" type="number" min="0" value="0"></div>
+              <div class="field"><label for="eCoupon">Coupon</label>
+                <div style="display:flex;gap:8px"><input id="eCoupon" placeholder="Coupon code" style="flex:1">
+                <button class="btn btn-ghost" id="applyCouponBtn" type="button">Apply Coupon</button></div></div>
+              <div class="field"><label for="eTotal">Total Amount</label><input id="eTotal" type="number" min="0" readonly></div>
+              <div class="field wide"><label for="eDeliveryInstruction">Delivery Instruction</label>
+                <textarea id="eDeliveryInstruction" rows="2" placeholder="Delivery instruction (optional)"></textarea></div>
+              <div class="field wide"><label for="eOrderNotes">Order notes</label>
+                <textarea id="eOrderNotes" rows="2" placeholder="Order notes"></textarea></div>
             </div>
-            <div class="card card-pad">
-              <h3 class="card-title"><span class="ico">🚚</span>Shipping Information</h3>
-              <label class="check-line"><input type="checkbox" id="sameAsBilling"> Same as Billing</label>
-              <div class="form-grid">
-                <div class="field"><label>Name</label><input id="sName"></div>
-                <div class="field"><label>Email</label><input id="sEmail" type="email"></div>
-                <div class="field"><label>Phone</label><input id="sPhone"></div>
-                <div class="field"><label>City</label><input id="sCity"></div>
-                <div class="field wide"><label>Address</label><input id="sAddress"></div>
-              </div>
+            <div class="totals" id="editTotals"></div>
+            <div class="grand-total" id="eGrandTotal">Total: 0 BDT</div>
+          </div>
+
+          <!-- 4) Search Customer -->
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">👤</span>Search Customer</h3>
+            <div class="field" style="margin:0"><label for="custSearch">Search by Mobile Number</label>
+              <input id="custSearch" type="search" placeholder="Type mobile number…" autocomplete="off">
+              <div class="search-results" id="custResults"></div></div>
+          </div>
+
+          <!-- 5) Courier Option -->
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">🚚</span>Courier Option *</h3>
+            <div class="form-grid">
+              <div class="field"><label for="eCourier">Select Courier Option</label>
+                <select id="eCourier">
+                  <option value="">Select Courier Option</option>
+                  <optgroup label="Courier">
+                    <option>Steadfast</option><option>Pathao Courier</option><option>Pathao Apps</option>
+                    <option>RedX</option><option>CarryBee</option><option>Sundarban</option>
+                    <option>S.A. Paribahan</option><option>Paperfly</option>
+                  </optgroup>
+                  <optgroup label="Pickup">
+                    <option>Pickup-Dhaka</option><option>Pickup-Chattogram</option><option>Pickup-Khulna</option>
+                    <option>Pickup-Rajshahi</option><option>Pickup-Sylhet</option>
+                  </optgroup>
+                </select></div>
+              <div class="field"><label for="ePickupDate">Select date</label><input id="ePickupDate" type="date"></div>
             </div>
           </div>
-          <div class="detail-col">
-            <div class="card card-pad">
-              <h3 class="card-title"><span class="ico">📌</span>Order Status</h3>
-              <div class="field"><label>Order status</label><select id="eStatus"></select></div>
-              <div class="field"><label>Sub-status</label><select id="eSubStatus"></select></div>
-              <div class="field"><label>Order notes</label><textarea id="eOrderNotes" rows="3" placeholder="Order notes"></textarea></div>
+
+          <!-- 6) Billing Information -->
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">🧾</span>Billing Information</h3>
+            <div class="form-grid">
+              <div class="field"><label for="bName">Full Name *</label><input id="bName"></div>
+              <div class="field"><label for="bEmail">Email</label><input id="bEmail" type="email"></div>
+              <div class="field"><label for="bPhone">Phone Number *</label><input id="bPhone"></div>
+              <div class="field"><label for="bDivision">Division *</label>
+                <select id="bDivision"><option value="">Select Division</option><option>Dhaka</option><option>Chattogram</option><option>Khulna</option><option>Rajshahi</option><option>Barishal</option><option>Sylhet</option><option>Rangpur</option><option>Mymensingh</option></select></div>
+              <div class="field"><label for="bCity">City *</label>
+                <select id="bCity"><option value="">Select City</option></select></div>
+              <div class="field"><label for="bArea">Area</label><input id="bArea"></div>
+              <div class="field"><label for="bPostcode">Post Code</label><input id="bPostcode"></div>
+              <div class="field"><label for="bAddress">Address 1</label><input id="bAddress"></div>
+              <div class="field wide"><label for="bAddress2">Address 2</label><input id="bAddress2"></div>
             </div>
-            <div class="card card-pad">
-              <h3 class="card-title"><span class="ico">💰</span>Price</h3>
-              <div class="field"><label>Extra Charge</label><input id="eExtra" type="number" min="0" value="0"></div>
-              <div class="field"><label>Total Amount</label><input id="eTotal" type="number" min="0" readonly></div>
-              <div class="field"><label>Courier Charge</label><input id="eCourierCharge" type="number" min="0" value="0"></div>
-              <div class="field"><label>Courier Paid</label><input id="eCourierPaid" type="number" min="0" value="0"></div>
-              <div class="form-grid">
-                <div class="field"><label>Discount</label><input id="eDiscount" type="number" min="0" value="0"></div>
-                <div class="field"><label>Discount Type</label><select id="eDiscountType"><option>Fixed</option><option>Percent</option></select></div>
-              </div>
-              <div class="field"><label>Coupon</label><input id="eCoupon" placeholder="Coupon code"></div>
-              <div class="field"><label>Order Source</label><select id="eSource"><option>Website</option><option>Call</option><option>WhatsApp</option><option>Facebook</option><option>Referred</option><option>Old Client</option><option>Manual</option><option>App</option></select></div>
-              <div class="field"><label>Order Concern</label><select id="eConcern"><option>Gadgethobe</option><option>Gadgethobe Computer</option></select></div>
+          </div>
+
+          <!-- 7) Shipping Information -->
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">📦</span>Shipping Information</h3>
+            <label class="check-line"><input type="checkbox" id="sameAsBilling"> Same as billing</label>
+            <div class="form-grid">
+              <div class="field"><label for="sName">Full Name</label><input id="sName"></div>
+              <div class="field"><label for="sEmail">Email</label><input id="sEmail" type="email"></div>
+              <div class="field"><label for="sPhone">Phone Number</label><input id="sPhone"></div>
+              <div class="field"><label for="sDivision">Division</label>
+                <select id="sDivision"><option value="">Select Division</option><option>Dhaka</option><option>Chattogram</option><option>Khulna</option><option>Rajshahi</option><option>Barishal</option><option>Sylhet</option><option>Rangpur</option><option>Mymensingh</option></select></div>
+              <div class="field"><label for="sCity">City</label>
+                <select id="sCity"><option value="">Select City</option></select></div>
+              <div class="field"><label for="sArea">Area</label><input id="sArea"></div>
+              <div class="field"><label for="sPostcode">Post Code</label><input id="sPostcode"></div>
+              <div class="field"><label for="sAddress">Address 1</label><input id="sAddress"></div>
+              <div class="field wide"><label for="sAddress2">Address 2</label><input id="sAddress2"></div>
             </div>
-            <div class="card card-pad">
-              <h3 class="card-title"><span class="ico">💳</span>Payment Info</h3>
-              <div class="field"><label>Payment Type</label><select id="ePayType"><option value="cod">Cash on Delivery</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="card">Card</option><option value="bank">Bank</option></select></div>
-              <div id="ePaySummary" style="margin:10px 0;color:var(--muted)"></div>
-              <div id="ePaymentList"></div>
-              <h4 style="margin:16px 0 10px">Add Payment</h4>
-              <p style="color:var(--muted);margin:0 0 10px">Optional — fill this to record a payment when you create/update the order.</p>
-              <div class="form-grid">
-                <div class="field"><label>Receivable Amount</label><input id="eAddPayAmount" type="number" min="0" placeholder="0"></div>
-                <div class="field"><label>Charge</label><input id="eAddPayCharge" type="number" min="0" value="0"></div>
-                <div class="field"><label>Payment Type</label><select id="eAddPayType">
-                  <option value="">Select Payment Type</option><option>Cash on Delivery</option><option>Online Banking</option>
-                  <option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank Transfer</option><option>Card</option></select></div>
-                <div class="field"><label>Payment Date</label><input id="eAddPayDate" type="date"></div>
-                <div class="field"><label>Payment Reference</label><input id="eAddPayRef" placeholder="Transaction / reference ID"></div>
-                <div class="field"><label>Payment Note</label><input id="eAddPayNote" placeholder="Note"></div>
-              </div>
+          </div>
+
+          <!-- 8) Payment Info -->
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">💳</span>Payment Info</h3>
+            <div class="field"><label for="ePayType">Payment Type</label>
+              <select id="ePayType"><option value="cod">Cash on Delivery</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="card">Card</option><option value="bank">Bank</option></select></div>
+            <div id="ePaySummary" style="margin:10px 0;color:var(--muted)"></div>
+            <div id="ePaymentList"></div>
+            <h4 style="margin:16px 0 10px">Add Payment</h4>
+            <p style="color:var(--muted);margin:0 0 10px">Optional — fill this to record a payment when you create/update the order.</p>
+            <div class="form-grid">
+              <div class="field"><label>Receivable Amount</label><input id="eAddPayAmount" type="number" min="0" placeholder="0"></div>
+              <div class="field"><label>Charge</label><input id="eAddPayCharge" type="number" min="0" value="0"></div>
+              <div class="field"><label>Payment Type</label><select id="eAddPayType">
+                <option value="">Select Payment Type</option><option>Cash on Delivery</option><option>Online Banking</option>
+                <option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank Transfer</option><option>Card</option></select></div>
+              <div class="field"><label>Payment Date</label><input id="eAddPayDate" type="date"></div>
+              <div class="field"><label>Payment Reference</label><input id="eAddPayRef" placeholder="Transaction / reference ID"></div>
+              <div class="field"><label>Payment Note</label><input id="eAddPayNote" placeholder="Note"></div>
             </div>
-            <div class="card card-pad">
-              <details class="history-box"><summary>Order Edit History</summary>
-                <div id="editHistory" style="margin-top:12px"></div></details>
-            </div>
+          </div>
+
+          <div class="card card-pad">
+            <details class="history-box"><summary>Order Edit History</summary>
+              <div id="editHistory" style="margin-top:12px"></div></details>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;gap:10px">
+            <button class="btn btn-ghost" id="editResetBtn" type="button">Reset</button>
+            <button class="btn btn-primary" id="editSaveBtn" type="button">Submit</button>
           </div>
         </div>
       </section>
@@ -609,6 +701,6 @@ details.history-box summary{cursor:pointer;font-weight:800;color:var(--navy);pad
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="/config.js"></script>
-<script type="module" src="/erp.js?v=20261216g"></script>
+<script type="module" src="/erp.js?v=20261216h"></script>
 </body>
 </html>

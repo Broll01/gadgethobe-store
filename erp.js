@@ -28,9 +28,9 @@ const SUB_STATUSES = ["", "Customer Confirmation", "Delivery Issue", "Duplicate 
   "Network Issue", "No Answer", "Price Issue", "Stock Out", "Test Order"];
 
 const BASE_COLS = "id,order_number,customer_name,phone,address,email,items,subtotal,delivery_area,delivery_charge,total,payment_method,payment_status,status,created_at";
-const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code,courier,pickup_date,shipping_total,shipping_paid,discount,extra_charge,coupon,total_paid,city,division,district,area,supervised_by,shipping_name,shipping_email,shipping_phone,shipping_city,shipping_address";
+const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code,courier,pickup_date,shipping_total,shipping_paid,discount,extra_charge,coupon,total_paid,city,division,district,area,supervised_by,shipping_name,shipping_email,shipping_phone,shipping_city,shipping_address,postcode,address2,delivery_instruction,shipping_postcode,shipping_address2,shipping_division,shipping_district,shipping_area";
 const PRODUCT_SOURCES = ["Not found","In stock","Pre Order","DJ"];
-const PRODUCT_STATUSES = ["Ready","Not Ready","In Stock","Out of Stock"];
+const PRODUCT_STATUSES = ["Inventory","Gadgethobe Shop","Care","Pickup-Dhaka","Pickup-Chattogram","Pickup-Khulna","Pickup-Rajshahi","Pickup-Sylhet"];
 
 let user = null;
 let erpColsOk = true;          // false if migration not run yet
@@ -258,7 +258,7 @@ async function loadOrders() {
   );
 
   let { data, count, error } = await run(erpColsOk ? ERP_COLS : BASE_COLS);
-  if (error && erpColsOk && /sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|column/i.test(error.message)) {
+  if (error && erpColsOk && /sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|column/i.test(error.message)) {
     erpColsOk = false;
     $("#schemaBanner").classList.add("show");
     ({ data, count, error } = await run(BASE_COLS));
@@ -432,7 +432,7 @@ async function updateOrder(id, { status, sub_status, note, assigned_to, supervis
   }
   const { error } = await db.from("orders").update(patch).eq("id", id);
   if (error) {
-    if (/sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|column/i.test(error.message)) {
+    if (/sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|column/i.test(error.message)) {
       erpColsOk = false;
       $("#schemaBanner").classList.add("show");
       const retry = await db.from("orders").update({ status }).eq("id", id);
@@ -499,13 +499,14 @@ function renderDetail(o) {
   ].map(([k, v]) => `<div class="cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
 
   const items = itemsOf(o);
-  const opt = (list, cur) => list.map(v => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
+  const opt = (list, cur) => (cur && !list.includes(cur) ? [cur, ...list] : list).map(v => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
   $("#itemRows").innerHTML = items.length ? items.map((x, i) => {
     const qty = itemQty(x), price = itemPrice(x);
-    return `<tr><td><b>${esc(itemName(x))}</b>${x.color ? `<span class="small" style="display:block">Color: ${esc(x.color)}</span>` : ""}
+    const meta = `Color: ${esc(x.color || "Any")}, Variant: ${esc(x.variant || "Any")} | Code: ${esc(x.code || x.product_code || "—")}, Source: ${esc(x.source || x.product_source || "—")} | ${esc(x.product_status || x.location || "—")}${x.serial ? ` | Serial: ${esc(x.serial)}` : ""}${x.note ? `<br>Note: ${esc(x.note)}` : ""}`;
+    return `<tr><td><b>${esc(itemName(x))}</b><span class="small" style="display:block">${meta}</span>
         <div class="item-ctrl">
-          <select data-item-source="${i}" aria-label="Product Source">${opt(PRODUCT_SOURCES, x.product_source || "In stock")}</select>
-          <select data-item-status="${i}" aria-label="Product Status">${opt(PRODUCT_STATUSES, x.product_status || "Not Ready")}</select>
+          <select data-item-source="${i}" aria-label="Product Source">${opt(PRODUCT_SOURCES, x.product_source || x.source || "In stock")}</select>
+          <select data-item-status="${i}" aria-label="Product Status">${opt(PRODUCT_STATUSES, x.product_status || x.location || "Inventory")}</select>
         </div></td>
       <td><div class="item-ctrl" style="margin:0"><input data-item-code="${i}" value="${esc(x.product_code || x.code || "")}" placeholder="Product Code"></div></td>
       <td class="num">${money(price)}</td><td class="num">${qty}</td><td class="num"><b>${money(price * qty)}</b></td></tr>`;
@@ -515,11 +516,11 @@ function renderDetail(o) {
     toast(error ? "Item update failed." : "Item updated.", !!error);
   };
   $("#itemRows").querySelectorAll("[data-item-code]").forEach(inp =>
-    inp.addEventListener("change", () => { currentOrder.items[Number(inp.dataset.itemCode)].product_code = inp.value.trim(); saveItems(); }));
+    inp.addEventListener("change", () => { const it = currentOrder.items[Number(inp.dataset.itemCode)]; it.product_code = it.code = inp.value.trim(); saveItems(); }));
   $("#itemRows").querySelectorAll("[data-item-source]").forEach(sel =>
-    sel.addEventListener("change", () => { currentOrder.items[Number(sel.dataset.itemSource)].product_source = sel.value; saveItems(); }));
+    sel.addEventListener("change", () => { const it = currentOrder.items[Number(sel.dataset.itemSource)]; it.product_source = it.source = sel.value; saveItems(); }));
   $("#itemRows").querySelectorAll("[data-item-status]").forEach(sel =>
-    sel.addEventListener("change", () => { currentOrder.items[Number(sel.dataset.itemStatus)].product_status = sel.value; saveItems(); }));
+    sel.addEventListener("change", () => { const it = currentOrder.items[Number(sel.dataset.itemStatus)]; it.product_status = it.location = sel.value; saveItems(); }));
 
   const subtotal = o.subtotal ?? (Number(o.total || 0) - Number(o.delivery_charge || 0));
   const mins = Math.max(0, Math.floor((Date.now() - new Date(o.created_at).getTime()) / 60000));
@@ -845,7 +846,7 @@ $("#viewOrderBtn").onclick = () => {
     <div class="kv"><span class="k">Courier</span><span class="v">${esc(o.courier || "—")}</span></div>
     <div class="kv"><span class="k">Ordered at</span><span class="v">${esc(fmtDate(o.created_at).full)}</span></div>
     <table><thead><tr><th>Product</th><th>Code</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
-    <tbody>${items.map(x => `<tr><td>${esc(itemName(x))}</td><td>${esc(x.product_code || x.code || "—")}</td>
+    <tbody>${items.map(x => `<tr><td>${esc(itemName(x))}<br><small>Color: ${esc(x.color || "Any")}, Variant: ${esc(x.variant || "Any")} | Source: ${esc(x.source || x.product_source || "—")} | ${esc(x.product_status || x.location || "—")}</small></td><td>${esc(x.product_code || x.code || "—")}</td>
       <td>${money(itemPrice(x))}</td><td>${itemQty(x)}</td><td>${money(itemPrice(x) * itemQty(x))}</td></tr>`).join("")}</tbody></table>
     <div class="kv"><span class="k">Subtotal</span><span class="v">${money(o.subtotal)}</span></div>
     <div class="kv"><span class="k">Discount</span><span class="v">− ${money(o.discount)}</span></div>
@@ -861,7 +862,51 @@ $("#viewClose").onclick = () => $("#viewBack").classList.remove("show");
 $("#viewBack").addEventListener("click", e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove("show"); });
 $("#viewPrint").onclick = () => window.print();
 
-/* ---------------- Edit / Add Order ---------------- */
+/* ---------------- Edit / Add Order (AG manual flow) ---------------- */
+const PRODUCT_LOCATIONS = ["Inventory","Gadgethobe Shop","Care","Pickup-Dhaka","Pickup-Chattogram","Pickup-Khulna","Pickup-Rajshahi","Pickup-Sylhet"];
+const DIVISION_CITIES = {
+  "Dhaka": ["Dhaka","Gazipur","Narayanganj","Tangail","Kishoreganj","Manikganj","Munshiganj","Narsingdi","Rajbari","Shariatpur","Madaripur","Gopalganj","Faridpur"],
+  "Chattogram": ["Chattogram","Cox's Bazar","Cumilla","Brahmanbaria","Chandpur","Feni","Khagrachhari","Rangamati","Bandarban","Noakhali","Lakshmipur"],
+  "Khulna": ["Khulna","Jashore","Kushtia","Satkhira","Bagerhat","Chuadanga","Jhenaidah","Magura","Meherpur","Narail"],
+  "Rajshahi": ["Rajshahi","Bogura","Pabna","Sirajganj","Naogaon","Natore","Chapainawabganj","Joypurhat"],
+  "Barishal": ["Barishal","Bhola","Patuakhali","Pirojpur","Barguna","Jhalokathi"],
+  "Sylhet": ["Sylhet","Habiganj","Moulvibazar","Sunamganj"],
+  "Rangpur": ["Rangpur","Dinajpur","Gaibandha","Kurigram","Lalmonirhat","Nilphamari","Panchagarh","Thakurgaon"],
+  "Mymensingh": ["Mymensingh","Jamalpur","Netrokona","Sherpur"],
+};
+let selectedProduct = null;
+
+function fillCityOptions(selId, division, selected = "") {
+  const sel = $("#" + selId);
+  const cities = DIVISION_CITIES[division] || [];
+  const all = selected && !cities.includes(selected) ? [selected, ...cities] : cities;
+  sel.innerHTML = '<option value="">Select City</option>' +
+    all.map(c => `<option${c === selected ? " selected" : ""}>${esc(c)}</option>`).join("");
+  sel.value = selected || "";
+}
+$("#bDivision").addEventListener("change", () => { fillCityOptions("bCity", $("#bDivision").value); syncShipping(); });
+$("#sDivision").addEventListener("change", () => fillCityOptions("sCity", $("#sDivision").value));
+
+const parseColors = v => {
+  if (Array.isArray(v)) return v.map(String).filter(Boolean);
+  if (typeof v === "string" && v.trim()) {
+    try { const j = JSON.parse(v); if (Array.isArray(j)) return j.map(String).filter(Boolean); } catch (_) {}
+    return v.split(",").map(s => s.trim()).filter(Boolean);
+  }
+  return [];
+};
+const normItem = x => ({
+  product_id: x.product_id || x.id || null,
+  name: itemName(x), product_name: itemName(x),
+  image_url: x.image_url || x.image || "",
+  code: x.code || x.product_code || "", product_code: x.product_code || x.code || "",
+  color: x.color || "Any", variant: x.variant || x.storage || "Any",
+  source: x.source || x.product_source || "", product_source: x.product_source || x.source || "",
+  product_status: x.product_status || x.location || "", location: x.location || x.product_status || "",
+  note: x.note || "", serial: x.serial || x.serial_code || "",
+  price: itemPrice(x), quantity: itemQty(x), qty: itemQty(x),
+});
+
 function editTotalsCalc() {
   const subtotal = editItems.reduce((sum, x) => sum + itemPrice(x) * itemQty(x), 0);
   const discountRaw = Number($("#eDiscount").value) || 0;
@@ -872,75 +917,170 @@ function editTotalsCalc() {
   return { subtotal, discount, extra, courierCharge, total };
 }
 function renderEditItems() {
-  const opt = (list, cur) => list.map(v => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
   $("#editItemRows").innerHTML = editItems.length ? editItems.map((x, i) => `
-    <tr><td><b>${esc(itemName(x))}</b>
-        <div class="item-ctrl">
-          <input data-e-code="${i}" value="${esc(x.product_code || x.code || "")}" placeholder="Product Code">
-          <select data-e-source="${i}" aria-label="Product Source">${opt(PRODUCT_SOURCES, x.product_source || "In stock")}</select>
-          <select data-e-pstatus="${i}" aria-label="Product Status">${opt(PRODUCT_STATUSES, x.product_status || "Not Ready")}</select>
-        </div></td>
-      <td class="num"><input class="price-input" data-e-price="${i}" type="number" min="0" value="${itemPrice(x)}"></td>
-      <td><span class="qty-stepper">
-        <button type="button" data-e-dec="${i}">−</button>
-        <input data-e-qty="${i}" type="number" min="1" value="${itemQty(x)}">
-        <button type="button" data-e-inc="${i}">+</button></span></td>
-      <td class="num"><b>${money(itemPrice(x) * itemQty(x))}</b></td>
-      <td><button type="button" class="icon-btn" data-e-del="${i}" aria-label="Remove item">✕</button></td></tr>`).join("")
-    : `<tr><td colspan="5" style="color:var(--muted)">No products added yet. Search above to add.</td></tr>`;
+    <div class="prod-row">
+      ${x.image_url ? `<img src="${esc(x.image_url)}" alt="">` : `<span class="noimg">🛍️</span>`}
+      <div class="grow"><b>${esc(itemName(x))}</b>
+        <div class="meta">Color: ${esc(x.color || "Any")}, Variant: ${esc(x.variant || "Any")} | Code: ${esc(x.code || x.product_code || "—")}, Source: ${esc(x.source || x.product_source || "—")} | ${esc(x.product_status || x.location || "—")}${x.serial ? ` | Serial: ${esc(x.serial)}` : ""}${x.note ? `<br>Note: ${esc(x.note)}` : ""}</div>
+        <div class="controls">
+          <span class="qty-stepper"><button type="button" data-e-dec="${i}">−</button>
+            <input data-e-qty="${i}" type="number" min="1" value="${itemQty(x)}" aria-label="Quantity">
+            <button type="button" data-e-inc="${i}">+</button></span>
+          <input class="price-input" data-e-price="${i}" type="number" min="0" value="${itemPrice(x)}" aria-label="Price">
+          <b>${money(itemPrice(x) * itemQty(x))}</b>
+        </div></div>
+      <button type="button" class="icon-btn" data-e-del="${i}" aria-label="Remove item">✕</button>
+    </div>`).join("")
+    : `<div class="empty" style="padding:36px"><div class="art">🛍️</div><h3>No products added yet</h3><p>Search and add a product above.</p></div>`;
 
   const t = editTotalsCalc();
+  $("#eSubTotal").value = t.subtotal;
   $("#eTotal").value = t.total;
+  $("#eGrandTotal").textContent = `Total: ${t.total.toLocaleString("en-BD")} BDT`;
   $("#editTotals").innerHTML = `
-    <div class="row"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
+    <div class="row"><span>Sub Total</span><span>${money(t.subtotal)}</span></div>
+    <div class="row"><span>Shipping Total</span><span>${money(t.courierCharge)}</span></div>
     <div class="row"><span>Discount</span><span>− ${money(t.discount)}</span></div>
-    <div class="row"><span>Extra Charge</span><span>${money(t.extra)}</span></div>
-    <div class="row"><span>Courier Charge</span><span>${money(t.courierCharge)}</span></div>
+    <div class="row"><span>Ext. Charge</span><span>${money(t.extra)}</span></div>
     <div class="row grand"><span>Total</span><span>${money(t.total)}</span></div>`;
   if ($("#ePaySummary")) updateEditPaySummary();
 
-  const bind = (attr, fn) => $("#editItemRows").querySelectorAll(`[${attr}]`).forEach(el =>
-    el.addEventListener("change", () => fn(Number(el.getAttribute(attr)), el)));
-  bind("data-e-code", (i, el) => editItems[i].product_code = el.value.trim());
-  bind("data-e-source", (i, el) => editItems[i].product_source = el.value);
-  bind("data-e-pstatus", (i, el) => editItems[i].product_status = el.value);
-  bind("data-e-price", (i, el) => { editItems[i].price = Number(el.value) || 0; renderEditItems(); });
-  bind("data-e-qty", (i, el) => { editItems[i].quantity = Math.max(1, Number(el.value) || 1); renderEditItems(); });
+  $("#editItemRows").querySelectorAll("[data-e-price]").forEach(el =>
+    el.addEventListener("change", () => { editItems[Number(el.dataset.ePrice)].price = Number(el.value) || 0; renderEditItems(); }));
+  $("#editItemRows").querySelectorAll("[data-e-qty]").forEach(el =>
+    el.addEventListener("change", () => { const i = Number(el.dataset.eQty); editItems[i].quantity = editItems[i].qty = Math.max(1, Number(el.value) || 1); renderEditItems(); }));
   $("#editItemRows").querySelectorAll("[data-e-inc]").forEach(b =>
-    b.onclick = () => { const i = Number(b.dataset.eInc); editItems[i].quantity = itemQty(editItems[i]) + 1; renderEditItems(); });
+    b.onclick = () => { const i = Number(b.dataset.eInc); editItems[i].quantity = editItems[i].qty = itemQty(editItems[i]) + 1; renderEditItems(); });
   $("#editItemRows").querySelectorAll("[data-e-dec]").forEach(b =>
-    b.onclick = () => { const i = Number(b.dataset.eDec); editItems[i].quantity = Math.max(1, itemQty(editItems[i]) - 1); renderEditItems(); });
+    b.onclick = () => { const i = Number(b.dataset.eDec); editItems[i].quantity = editItems[i].qty = Math.max(1, itemQty(editItems[i]) - 1); renderEditItems(); });
   $("#editItemRows").querySelectorAll("[data-e-del]").forEach(b =>
     b.onclick = () => { editItems.splice(Number(b.dataset.eDel), 1); renderEditItems(); });
 }
 ["eExtra","eCourierCharge","eCourierPaid","eDiscount","eDiscountType"].forEach(id =>
   $("#" + id).addEventListener("input", renderEditItems));
+$("#applyCouponBtn").onclick = () => {
+  const code = $("#eCoupon").value.trim();
+  if (!code) { toast("Enter a coupon code first.", true); return; }
+  toast(`Coupon "${code}" applied. Set the discount amount if needed.`);
+};
 
+/* Select Product card */
+function resetSelectProduct() {
+  selectedProduct = null;
+  $("#prodSearch").value = "";
+  $("#prodResults").classList.remove("show");
+  $("#selProdPreview").classList.add("hidden");
+  $("#selProdPreview").innerHTML = "";
+  ["pCode","pNote","pSerial","pPrice","pOriginalPrice","pStockStatus"].forEach(id => $("#" + id).value = "");
+  $("#pSource").value = ""; $("#pLocation").value = "";
+  $("#pColor").innerHTML = "<option>Any</option>";
+  $("#pVariant").innerHTML = "<option>Any</option>";
+  $("#pQty").value = 1;
+}
+function selectProduct(p) {
+  selectedProduct = p;
+  $("#prodResults").classList.remove("show");
+  $("#prodSearch").value = p.name;
+  $("#selProdPreview").innerHTML =
+    `${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : `<span class="noimg">🛍️</span>`}
+     <div><b>${esc(p.name)}</b><div class="meta" style="color:var(--muted);font-size:12.5px">${esc(p.category || "")}${p.brand ? " · " + esc(p.brand) : ""} · Stock: ${esc(p.stock ?? "—")}</div></div>`;
+  $("#selProdPreview").classList.remove("hidden");
+  $("#pCode").value = p.sku || p.code || p.product_code || "";
+  $("#pOriginalPrice").value = Number(p.price) || 0;
+  $("#pPrice").value = Number(p.price) || 0;
+  $("#pStockStatus").value = Number(p.stock) > 0 ? "In Stock" : "Out Of Stock";
+  const colors = parseColors(p.colors);
+  $("#pColor").innerHTML = (colors.length ? colors : ["Any"]).map(c => `<option>${esc(c)}</option>`).join("");
+  const variants = parseColors(p.variants || p.variant || p.storage);
+  $("#pVariant").innerHTML = (variants.length ? variants : ["Any"]).map(c => `<option>${esc(c)}</option>`).join("");
+  if (!$("#pCode").value) $("#pCode").focus();
+}
 let prodSearchTimer = null;
 $("#prodSearch").addEventListener("input", e => {
+  if (selectedProduct && e.target.value.trim() !== selectedProduct.name) selectedProduct = null;
   clearTimeout(prodSearchTimer);
   const q = e.target.value.trim();
   const box = $("#prodResults");
   if (q.length < 2) { box.classList.remove("show"); box.innerHTML = ""; return; }
   prodSearchTimer = setTimeout(async () => {
-    const { data, error } = await db.from("products")
-      .select("id,name,price").ilike("name", `%${q.replace(/[%_]/g, "")}%`).limit(10);
+    const term = `%${q.replace(/[%_]/g, "")}%`;
+    let { data, error } = await db.from("products")
+      .select("id,name,brand,category,price,stock,image_url,colors").ilike("name", term).limit(10);
+    if (error) { // colors/brand may not exist on older schema
+      ({ data, error } = await db.from("products")
+        .select("id,name,category,price,stock,image_url").ilike("name", term).limit(10));
+    }
     if (error || !data?.length) {
       box.innerHTML = `<button type="button" disabled>${error ? esc(error.message) : "No products found"}</button>`;
       box.classList.add("show");
       return;
     }
     box.innerHTML = data.map(p =>
-      `<button type="button" data-add-prod="${esc(p.id)}"><span>${esc(p.name)}</span><b>${money(p.price)}</b></button>`).join("");
+      `<button type="button" data-add-prod="${esc(p.id)}">${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : ""}<span style="flex:1">${esc(p.name)}<br><small style="color:var(--muted)">Stock: ${esc(p.stock ?? "—")}</small></span><b>${money(p.price)}</b></button>`).join("");
     box.classList.add("show");
     box.querySelectorAll("[data-add-prod]").forEach(b =>
+      b.onclick = () => selectProduct(data.find(x => String(x.id) === b.dataset.addProd)));
+  }, 300);
+});
+$("#pQtyInc").onclick = () => $("#pQty").value = Math.max(1, (Number($("#pQty").value) || 1) + 1);
+$("#pQtyDec").onclick = () => $("#pQty").value = Math.max(1, (Number($("#pQty").value) || 1) - 1);
+$("#addProductBtn").onclick = () => {
+  const missing = [];
+  if (!selectedProduct) missing.push("Product (search and select)");
+  if (!$("#pCode").value.trim()) missing.push("Product Code");
+  if (!$("#pSource").value) missing.push("Product source");
+  if (!$("#pLocation").value) missing.push("Product Status");
+  if (missing.length) { toast("Missing: " + missing.join(", "), true); return; }
+  const qty = Math.max(1, Number($("#pQty").value) || 1);
+  editItems.push(normItem({
+    product_id: selectedProduct.id, name: selectedProduct.name, image_url: selectedProduct.image_url || "",
+    code: $("#pCode").value.trim(), color: $("#pColor").value, variant: $("#pVariant").value,
+    source: $("#pSource").value, product_status: $("#pLocation").value,
+    note: $("#pNote").value.trim(), serial: $("#pSerial").value.trim(),
+    price: Number($("#pPrice").value) || 0, quantity: qty,
+  }));
+  resetSelectProduct();
+  renderEditItems();
+  toast("Product added to list.");
+};
+
+/* Search Customer by mobile */
+let custSearchTimer = null;
+$("#custSearch").addEventListener("input", e => {
+  clearTimeout(custSearchTimer);
+  const q = e.target.value.trim();
+  const box = $("#custResults");
+  if (q.length < 3) { box.classList.remove("show"); box.innerHTML = ""; return; }
+  custSearchTimer = setTimeout(async () => {
+    const { data, error } = await db.from("orders")
+      .select(erpColsOk ? ERP_COLS : BASE_COLS)
+      .ilike("phone", `%${q.replace(/[%_]/g, "")}%`)
+      .order("created_at", { ascending: false }).limit(20);
+    if (error || !data?.length) {
+      box.innerHTML = `<button type="button" disabled>${error ? esc(error.message) : "No previous customer found"}</button>`;
+      box.classList.add("show");
+      return;
+    }
+    const seen = new Set(), rows = [];
+    for (const o of data) { if (!seen.has(o.phone)) { seen.add(o.phone); rows.push(o); } }
+    box.innerHTML = rows.slice(0, 8).map((o, i) =>
+      `<button type="button" data-cust="${i}"><span style="flex:1"><b>${esc(o.customer_name || "—")}</b> · ${esc(o.phone || "")}<br><small style="color:var(--muted)">${esc(o.address || "")}</small></span></button>`).join("");
+    box.classList.add("show");
+    box.querySelectorAll("[data-cust]").forEach(b =>
       b.onclick = () => {
-        const p = data.find(x => String(x.id) === b.dataset.addProd);
-        editItems.push({ product_name: p.name, price: Number(p.price) || 0, quantity: 1,
-          product_code: "", product_source: "In stock", product_status: "Not Ready" });
+        const o = rows[Number(b.dataset.cust)];
+        $("#bName").value = o.customer_name || "";
+        $("#bEmail").value = o.email || "";
+        $("#bPhone").value = o.phone || "";
+        $("#bDivision").value = o.division || "";
+        fillCityOptions("bCity", o.division || "", o.city || o.district || "");
+        $("#bArea").value = o.area || "";
+        $("#bPostcode").value = o.postcode || "";
+        $("#bAddress").value = o.address || "";
+        $("#bAddress2").value = o.address2 || "";
         box.classList.remove("show");
-        $("#prodSearch").value = "";
-        renderEditItems();
+        syncShipping();
+        toast("Customer details filled from previous order.");
       });
   }, 300);
 });
@@ -984,58 +1124,75 @@ async function loadEditPayments(o) {
   updateEditPaySummary();
 }
 
-function fillEditForm(o) {
-  editItems = o ? JSON.parse(JSON.stringify(itemsOf(o))) : [];
-  $("#bName").value = o?.customer_name || "";
-  $("#bEmail").value = o?.email || "";
-  $("#bPhone").value = o?.phone || "";
-  $("#bCity").value = o?.city || "";
-  $("#bAddress").value = o?.address || "";
-  $("#bDivision").value = o?.division || "";
-  $("#bDistrict").value = o?.district || "";
-  $("#bArea").value = o?.area || "";
-  const hasShipping = !!(o?.shipping_name || o?.shipping_phone || o?.shipping_address);
-  $("#sameAsBilling").checked = !hasShipping;
-  if (hasShipping) {
-    $("#sName").value = o.shipping_name || ""; $("#sEmail").value = o.shipping_email || "";
-    $("#sPhone").value = o.shipping_phone || ""; $("#sCity").value = o.shipping_city || "";
-    $("#sAddress").value = o.shipping_address || "";
-    ["sName","sEmail","sPhone","sCity","sAddress"].forEach(id => $("#" + id).disabled = false);
-  } else syncShipping();
-  $("#eExtra").value = o?.extra_charge ?? 0;
-  $("#eCourierCharge").value = o?.shipping_total ?? o?.delivery_charge ?? 0;
-  $("#eCourierPaid").value = o?.shipping_paid ?? 0;
-  $("#eDiscount").value = o?.discount ?? 0;
-  $("#eDiscountType").value = "Fixed";
-  $("#eCoupon").value = o?.coupon || "";
-  $("#eStatus").value = o?.status || "pending";
-  $("#eSubStatus").value = SUB_STATUSES.includes(o?.sub_status) ? o.sub_status : "";
-  $("#eOrderNotes").value = cleanNote(o?.order_notes);
-  $("#eSource").value = ["Website","Call","WhatsApp","Facebook","Referred","Old Client","Manual","App"].includes(o?.order_source)
-    ? o.order_source : "Manual";
-  $("#eConcern").value = ["Gadgethobe","Gadgethobe Computer"].includes(o?.order_concern)
-    ? o.order_concern : "Gadgethobe";
-  $("#ePayType").value = ["cod","bkash","nagad","card","bank"].includes(o?.payment_method) ? o.payment_method : "cod";
-  clearAddPaymentFields();
-  loadEditPayments(o);
-  $("#prodSearch").value = "";
-  $("#prodResults").classList.remove("show");
-  renderEditItems();
-}
+const SHIP_FIELDS = ["sName","sEmail","sPhone","sDivision","sCity","sArea","sPostcode","sAddress","sAddress2"];
 function syncShipping() {
   const same = $("#sameAsBilling").checked;
   if (same) {
     $("#sName").value = $("#bName").value;
     $("#sEmail").value = $("#bEmail").value;
     $("#sPhone").value = $("#bPhone").value;
-    $("#sCity").value = $("#bCity").value;
+    $("#sDivision").value = $("#bDivision").value;
+    fillCityOptions("sCity", $("#bDivision").value, $("#bCity").value);
+    $("#sArea").value = $("#bArea").value;
+    $("#sPostcode").value = $("#bPostcode").value;
     $("#sAddress").value = $("#bAddress").value;
+    $("#sAddress2").value = $("#bAddress2").value;
   }
-  ["sName","sEmail","sPhone","sCity","sAddress"].forEach(id => $("#" + id).disabled = same);
+  SHIP_FIELDS.forEach(id => $("#" + id).disabled = same);
 }
 $("#sameAsBilling").addEventListener("change", syncShipping);
-["bName","bEmail","bPhone","bCity","bAddress"].forEach(id =>
+["bName","bEmail","bPhone","bCity","bArea","bPostcode","bAddress","bAddress2"].forEach(id =>
   $("#" + id).addEventListener("input", syncShipping));
+$("#bCity").addEventListener("change", syncShipping);
+
+function fillEditForm(o) {
+  editItems = o ? itemsOf(o).map(normItem) : [];
+  resetSelectProduct();
+  $("#custSearch").value = "";
+  $("#custResults").classList.remove("show");
+  $("#bName").value = o?.customer_name || "";
+  $("#bEmail").value = o?.email || "";
+  $("#bPhone").value = o?.phone || "";
+  $("#bDivision").value = o?.division || "";
+  fillCityOptions("bCity", o?.division || "", o?.city || o?.district || "");
+  $("#bArea").value = o?.area || "";
+  $("#bPostcode").value = o?.postcode || "";
+  $("#bAddress").value = o?.address || "";
+  $("#bAddress2").value = o?.address2 || "";
+  const hasShipping = !!(o?.shipping_name || o?.shipping_phone || o?.shipping_address);
+  $("#sameAsBilling").checked = !hasShipping;
+  if (hasShipping) {
+    $("#sName").value = o.shipping_name || ""; $("#sEmail").value = o.shipping_email || "";
+    $("#sPhone").value = o.shipping_phone || "";
+    $("#sDivision").value = o.shipping_division || "";
+    fillCityOptions("sCity", o.shipping_division || "", o.shipping_city || o.shipping_district || "");
+    $("#sArea").value = o.shipping_area || "";
+    $("#sPostcode").value = o.shipping_postcode || "";
+    $("#sAddress").value = o.shipping_address || "";
+    $("#sAddress2").value = o.shipping_address2 || "";
+    SHIP_FIELDS.forEach(id => $("#" + id).disabled = false);
+  } else syncShipping();
+  $("#eCourier").value = o?.courier || "";
+  $("#ePickupDate").value = (o?.pickup_date || "").slice(0, 10);
+  $("#eExtra").value = o?.extra_charge ?? 0;
+  $("#eCourierCharge").value = o?.shipping_total ?? o?.delivery_charge ?? 0;
+  $("#eCourierPaid").value = o?.shipping_paid ?? 0;
+  $("#eDiscount").value = o?.discount ?? 0;
+  $("#eDiscountType").value = "Fixed";
+  $("#eCoupon").value = o?.coupon || "";
+  $("#eDeliveryInstruction").value = o?.delivery_instruction || "";
+  $("#eStatus").value = o?.status || "pending";
+  $("#eSubStatus").value = SUB_STATUSES.includes(o?.sub_status) ? o.sub_status : "";
+  $("#eOrderNotes").value = cleanNote(o?.order_notes);
+  $("#eSource").value = ["Website","Call","WhatsApp","Facebook","Referred","Old Client","Manual","App"].includes(o?.order_source)
+    ? o.order_source : "";
+  $("#eConcern").value = ["Gadgethobe","Gadgethobe Computer"].includes(o?.order_concern)
+    ? o.order_concern : "Gadgethobe";
+  $("#ePayType").value = ["cod","bkash","nagad","card","bank"].includes(o?.payment_method) ? o.payment_method : "cod";
+  clearAddPaymentFields();
+  loadEditPayments(o);
+  renderEditItems();
+}
 
 async function loadEditHistory(orderId) {
   const wrap = $("#editHistory");
@@ -1056,7 +1213,7 @@ function openEdit(order) {
   editOrderId = order?.id || null;
   $("#editTitle").textContent = order ? `Edit Order ${order.order_number}` : "Add New Order";
   $("#editCrumb").textContent = order ? "Edit Order" : "Add New Order";
-  $("#editSaveBtn").textContent = order ? "Update" : "Create Order";
+  $("#editSaveBtn").textContent = order ? "Update" : "Submit";
   fillEditForm(order);
   loadEditHistory(editOrderId);
   showView("edit");
@@ -1070,10 +1227,24 @@ $("#editBackBtn").onclick = () => {
 $("#editResetBtn").onclick = () => fillEditForm(editOrderId ? currentOrder : null);
 
 $("#editSaveBtn").onclick = async () => {
-  const name = $("#bName").value.trim();
-  const phone = $("#bPhone").value.trim();
-  if (!name || !phone) { toast("Customer name and phone are required.", true); return; }
-  if (!editItems.length) { toast("Add at least one product.", true); return; }
+  const missing = [];
+  if (!editItems.length) missing.push("at least 1 Product");
+  editItems.forEach((x, i) => {
+    if (!(x.code || x.product_code)) missing.push(`Product ${i + 1} Code`);
+    if (!(x.source || x.product_source)) missing.push(`Product ${i + 1} source`);
+    if (!(x.product_status || x.location)) missing.push(`Product ${i + 1} Status`);
+  });
+  if (!$("#eStatus").value) missing.push("Order status");
+  if (!$("#eSource").value) missing.push("Order Source");
+  if (!editOrderId && !$("#eCourier").value) missing.push("Courier Option");
+  if (!$("#bName").value.trim()) missing.push("Full Name");
+  if (!$("#bPhone").value.trim()) missing.push("Phone Number");
+  if (!$("#bDivision").value) missing.push("Division");
+  if (!$("#bCity").value) missing.push("City");
+  if (!$("#bAddress").value.trim()) missing.push("Address 1");
+  if (editTotalsCalc().total <= 0) missing.push("Total amount (must be more than 0)");
+  if (missing.length) { toast("Missing: " + missing.join(", "), true); return; }
+
   const addPay = {
     amount: Number($("#eAddPayAmount").value) || 0,
     charge: Number($("#eAddPayCharge").value) || 0,
@@ -1087,23 +1258,29 @@ $("#editSaveBtn").onclick = async () => {
     return;
   }
   const prevStatus = editOrderId ? currentOrder?.status : null;
-
   const t = editTotalsCalc();
   const note = cleanNote($("#eOrderNotes").value);
+  const same = $("#sameAsBilling").checked;
   const payload = {
-    customer_name: name,
+    customer_name: $("#bName").value.trim(),
     email: $("#bEmail").value.trim() || null,
-    phone,
-    city: $("#bCity").value.trim() || null,
-    address: $("#bAddress").value.trim() || null,
+    phone: $("#bPhone").value.trim(),
     division: $("#bDivision").value || null,
-    district: $("#bDistrict").value.trim() || null,
+    city: $("#bCity").value || null,
+    district: $("#bCity").value || null,
     area: $("#bArea").value.trim() || null,
-    items: editItems,
+    postcode: $("#bPostcode").value.trim() || null,
+    address: $("#bAddress").value.trim() || null,
+    address2: $("#bAddress2").value.trim() || null,
+    delivery_area: $("#bCity").value === "Dhaka" ? "inside" : "outside",
+    items: editItems.map(normItem),
     subtotal: t.subtotal,
     discount: t.discount,
     extra_charge: t.extra,
     coupon: $("#eCoupon").value.trim() || null,
+    delivery_instruction: $("#eDeliveryInstruction").value.trim() || null,
+    courier: $("#eCourier").value || null,
+    pickup_date: $("#ePickupDate").value || null,
     shipping_total: t.courierCharge,
     shipping_paid: Number($("#eCourierPaid").value) || 0,
     delivery_charge: t.courierCharge,
@@ -1114,44 +1291,53 @@ $("#editSaveBtn").onclick = async () => {
     order_concern: $("#eConcern").value,
     payment_method: $("#ePayType").value,
     order_notes: note || null,
-    shipping_name: $("#sName").value.trim() || null,
-    shipping_email: $("#sEmail").value.trim() || null,
-    shipping_phone: $("#sPhone").value.trim() || null,
-    shipping_city: $("#sCity").value.trim() || null,
-    shipping_address: $("#sAddress").value.trim() || null,
+    shipping_name: same ? null : ($("#sName").value.trim() || null),
+    shipping_email: same ? null : ($("#sEmail").value.trim() || null),
+    shipping_phone: same ? null : ($("#sPhone").value.trim() || null),
+    shipping_division: same ? null : ($("#sDivision").value || null),
+    shipping_city: same ? null : ($("#sCity").value || null),
+    shipping_district: same ? null : ($("#sCity").value || null),
+    shipping_area: same ? null : ($("#sArea").value.trim() || null),
+    shipping_postcode: same ? null : ($("#sPostcode").value.trim() || null),
+    shipping_address: same ? null : ($("#sAddress").value.trim() || null),
+    shipping_address2: same ? null : ($("#sAddress2").value.trim() || null),
   };
 
   const btn = $("#editSaveBtn");
+  const btnLabel = editOrderId ? "Update" : "Submit";
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Saving…';
 
+  const stripErp = p => {
+    const { city, division, district, area, postcode, address2, delivery_instruction, courier, pickup_date,
+      discount, extra_charge, coupon, shipping_total, shipping_paid, sub_status, order_source, order_concern,
+      order_notes, shipping_name, shipping_email, shipping_phone, shipping_division, shipping_city,
+      shipping_district, shipping_area, shipping_postcode, shipping_address, shipping_address2, ...base } = p;
+    return base;
+  };
   let saved = null, error = null;
   if (editOrderId) {
     ({ data: saved, error } = await db.from("orders").update(payload).eq("id", editOrderId).select().single());
     if (error && /column|does not exist/i.test(error.message)) {
-      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, sub_status, order_source, order_concern, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
-      ({ data: saved, error } = await db.from("orders").update(base).eq("id", editOrderId).select().single());
+      ({ data: saved, error } = await db.from("orders").update(stripErp(payload)).eq("id", editOrderId).select().single());
       if (!error) toast("Saved basic fields — run ERP SQL migration for full fields.", true);
     }
   } else {
     const orderNumber = "GH" + Date.now().toString().slice(-10);
     ({ data: saved, error } = await db.from("orders").insert({
-      ...payload,
-      order_number: orderNumber,
-      delivery_area: "inside",
-      payment_status: "unpaid",
+      ...payload, order_number: orderNumber, payment_status: "unpaid",
     }).select().single());
     if (error && /column|does not exist/i.test(error.message)) {
-      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, sub_status, order_source, order_concern, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
       ({ data: saved, error } = await db.from("orders").insert({
-        ...base, order_number: orderNumber, delivery_area: "inside", payment_status: "unpaid",
+        ...stripErp(payload), order_number: orderNumber, payment_status: "unpaid",
       }).select().single());
     }
   }
 
   btn.disabled = false;
-  btn.textContent = editOrderId ? "Update" : "Create Order";
+  btn.textContent = btnLabel;
   if (error || !saved) { toast("Save failed: " + (error?.message || "unknown error"), true); return; }
+  saved = { ...payload, ...saved };
 
   await db.from("order_history").insert({
     order_id: saved.id,
