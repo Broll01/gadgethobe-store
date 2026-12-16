@@ -110,6 +110,7 @@ async function roleCheck() {
   const { data: { session } } = await db.auth.getSession();
   if (session) {
     user = session.user;
+    if (await mfaGate()) return;
     const { data } = await db.from("profiles").select("role").eq("id", user.id).single();
     if (["admin", "supervisor", "agent"].includes(data?.role)) { userRole = data.role; showApp(); return; }
     showLogin("This account does not have ERP access.");
@@ -163,6 +164,162 @@ $("#loginForm").addEventListener("submit", async e => {
   await roleCheck();
 });
 $("#logoutBtn").onclick = async () => { await db.auth.signOut(); location.reload(); };
+
+
+/* ---------------- Forgot password, recovery & 2FA (TOTP) ---------------- */
+let pendingMfaFactorId = null;
+let enrollFactorId = null;
+
+async function mfaGate() {
+  // Returns true when the app must stay locked until a TOTP code is verified.
+  try {
+    const { data, error } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error || !data) return false;
+    if (data.currentLevel === "aal1" && data.nextLevel === "aal2") {
+      const { data: factors } = await db.auth.mfa.listFactors();
+      const factor = (factors?.totp || []).find(f => f.status === "verified") || (factors?.all || []).find(f => f.status === "verified");
+      if (!factor) return false;
+      pendingMfaFactorId = factor.id;
+      $("#appView").classList.add("hidden");
+      $("#loginView").classList.remove("hidden");
+      $("#loginForm").classList.add("hidden");
+      $("#mfaLoginForm").classList.remove("hidden");
+      $("#mfaLoginCode").focus();
+      return true;
+    }
+  } catch (_) { /* never lock the owner out on a check error */ }
+  return false;
+}
+async function verifyTotp(factorId, code) {
+  const { data: challenge, error: chError } = await db.auth.mfa.challenge({ factorId });
+  if (chError) return chError;
+  const { error } = await db.auth.mfa.verify({ factorId, challengeId: challenge.id, code: String(code || "").trim() });
+  return error || null;
+}
+$("#mfaLoginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msg = $("#mfaLoginMessage"), btn = $("#mfaLoginBtn");
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Verifying…';
+  msg.textContent = ""; msg.className = "form-msg";
+  try {
+    const error = await verifyTotp(pendingMfaFactorId, $("#mfaLoginCode").value);
+    if (error) { msg.textContent = "That code did not work. Check the authenticator app and try the current 6-digit code."; msg.className = "form-msg error"; return; }
+    pendingMfaFactorId = null;
+    $("#mfaLoginForm").classList.add("hidden");
+    $("#loginForm").classList.remove("hidden");
+    $("#mfaLoginCode").value = "";
+    await roleCheck();
+  } finally { btn.disabled = false; btn.textContent = "Verify code"; }
+});
+$("#mfaLoginCancel").onclick = async () => { await db.auth.signOut(); location.reload(); };
+
+$("#forgotBtn").onclick = async () => {
+  const email = $("#loginEmail").value.trim();
+  const msg = $("#loginMessage");
+  if (!email) { msg.textContent = "Enter your email above first, then tap Forgot password."; msg.className = "form-msg error"; $("#loginEmail").focus(); return; }
+  const btn = $("#forgotBtn"); btn.disabled = true;
+  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/erp" });
+  btn.disabled = false;
+  msg.textContent = error ? error.message : "If this email has an account, a password-reset link has been sent. Open it from your email to set a new password.";
+  msg.className = "form-msg" + (error ? " error" : " ok");
+};
+
+/* Password recovery: email link lands here with a recovery session */
+function showRecovery() { $("#recoveryBack").classList.add("show"); $("#recNew").focus(); }
+if (db) db.auth.onAuthStateChange(event => { if (event === "PASSWORD_RECOVERY") showRecovery(); });
+if (/type=recovery/.test(location.hash)) showRecovery();
+$("#recoveryForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msg = $("#recoveryMsg"), next = $("#recNew").value, confirm = $("#recConfirm").value;
+  const fail = t => { msg.textContent = t; msg.className = "form-msg error"; };
+  if (next.length < 8) { fail("New password must be at least 8 characters."); return; }
+  if (next !== confirm) { fail("New password and confirmation do not match."); return; }
+  const btn = $("#recoverySubmit");
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
+  try {
+    const { error } = await db.auth.updateUser({ password: next });
+    if (error) { fail(error.message || "Could not set the new password. Request a fresh reset link and try again."); return; }
+    try { await db.auth.signOut({ scope: "others" }); } catch (_) {}
+    $("#recoveryBack").classList.remove("show");
+    history.replaceState(null, "", location.pathname);
+    toast("New password set. Sign in with it from now on.");
+    await roleCheck();
+  } finally { btn.disabled = false; btn.textContent = "Set new password"; }
+});
+
+/* 2FA setup / disable (sidebar) */
+async function renderMfa() {
+  const body = $("#mfaBody");
+  body.innerHTML = "<p>Loading…</p>";
+  const { data: factors, error } = await db.auth.mfa.listFactors();
+  if (error) { body.innerHTML = `<p class="form-msg error">${esc(error.message)}</p>`; return; }
+  const verified = (factors?.totp || []).find(f => f.status === "verified");
+  if (verified) {
+    body.innerHTML = `
+      <p><b style="color:var(--green-dark)">2FA is ON</b> for ${esc(user.email || "this account")}. Signing in needs your password plus a 6-digit code from your authenticator app.</p>
+      <p>Keep the authenticator app (Authy / Google Authenticator) safe. If you lose it, the factor must be removed from the Supabase dashboard before you can sign in with password only.</p>
+      <form id="mfaDisableForm">
+        <div class="field"><label for="mfaDisableCode">Enter a current authenticator code to turn 2FA off</label>
+          <input id="mfaDisableCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="123456"></div>
+        <p class="form-msg" id="mfaDisableMsg" role="alert"></p>
+        <button class="btn btn-danger btn-block" type="submit">Turn off 2FA</button>
+      </form>`;
+    $("#mfaDisableForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const m = $("#mfaDisableMsg");
+      const vError = await verifyTotp(verified.id, $("#mfaDisableCode").value);
+      if (vError) { m.textContent = "That code did not work. Try the current 6-digit code."; m.className = "form-msg error"; return; }
+      const { error: unError } = await db.auth.mfa.unenroll({ factorId: verified.id });
+      if (unError) { m.textContent = unError.message; m.className = "form-msg error"; return; }
+      toast("2FA turned off.");
+      renderMfa();
+    });
+    return;
+  }
+  body.innerHTML = `
+    <p><b>2FA is OFF.</b> Turn it on so signing in needs your password <b>plus</b> a 6-digit code from an authenticator app (Authy / Google Authenticator) — even if someone learns the password, they cannot get in without your phone.</p>
+    <button class="btn btn-primary btn-block" id="mfaEnrollBtn" type="button">Set up 2FA</button>
+    <div id="mfaEnrollArea"></div>`;
+  $("#mfaEnrollBtn").onclick = async () => {
+    const area = $("#mfaEnrollArea");
+    area.innerHTML = "<p>Preparing your QR code…</p>";
+    // Remove any stale unverified factor from an abandoned setup first.
+    for (const f of (factors?.all || []).filter(f => f.status !== "verified")) {
+      try { await db.auth.mfa.unenroll({ factorId: f.id }); } catch (_) {}
+    }
+    const { data, error: enError } = await db.auth.mfa.enroll({ factorType: "totp", friendlyName: "Gadgethobe ERP" });
+    if (enError) { area.innerHTML = `<p class="form-msg error">${esc(enError.message)}</p>`; return; }
+    enrollFactorId = data.id;
+    area.innerHTML = `
+      <p style="margin-top:14px"><b>1.</b> Scan this QR code with Authy / Google Authenticator:</p>
+      <div style="text-align:center;margin:10px 0"><img alt="2FA QR code" src="${data.totp.qr_code}" style="width:190px;height:190px;background:#fff;padding:8px;border:1px solid var(--line);border-radius:12px"></div>
+      <p>Cannot scan? Add this secret manually in the app:<br><code style="word-break:break-all;font-size:12.5px">${esc(data.totp.secret)}</code></p>
+      <p><b>2.</b> Enter the 6-digit code the app shows:</p>
+      <form id="mfaVerifyForm">
+        <div class="field"><input id="mfaEnrollCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="123456"></div>
+        <p class="form-msg" id="mfaEnrollMsg" role="alert"></p>
+        <button class="btn btn-primary btn-block" type="submit">Verify and turn on 2FA</button>
+      </form>`;
+    $("#mfaEnrollCode").focus();
+    $("#mfaVerifyForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const m = $("#mfaEnrollMsg");
+      const vError = await verifyTotp(enrollFactorId, $("#mfaEnrollCode").value);
+      if (vError) { m.textContent = "That code did not work. Make sure the app shows the Gadgethobe entry and enter the current 6-digit code."; m.className = "form-msg error"; return; }
+      enrollFactorId = null;
+      toast("2FA is ON. Next sign-in will ask for a code.");
+      renderMfa();
+    });
+  };
+}
+$("#mfaNav").onclick = e => {
+  e.preventDefault();
+  $("#sidebar").classList.remove("open"); $("#scrim").classList.remove("show");
+  $("#mfaBack").classList.add("show");
+  renderMfa();
+};
+$("#mfaClose").onclick = () => $("#mfaBack").classList.remove("show");
+$("#mfaBack").addEventListener("click", e => { if (e.target === e.currentTarget) $("#mfaBack").classList.remove("show"); });
 
 /* Change password (same Supabase login for ERP, Product Admin and account) */
 function closeChangePass() {

@@ -194,5 +194,27 @@ async function refresh() {
   form.elements.delivery_area.value = m.delivery_area === "outside" ? "outside" : "inside";
   loadMyOrders(); loadWishlist();
 }
-if (db) db.auth.onAuthStateChange(() => refresh());
+function showRecovery() {
+  $("#authCard").hidden = true;
+  $("#profileCard").hidden = true;
+  $("#recoveryCard").hidden = false;
+  $("#accountTitle").textContent = "Set a new password";
+  $("#recNew").focus();
+}
+$("#recoveryForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msg = $("#recoveryMsg"), next = $("#recNew").value, confirm = $("#recConfirm").value;
+  if (next.length < 8) { msg.textContent = "New password must be at least 8 characters."; return; }
+  if (next !== confirm) { msg.textContent = "New password and confirmation do not match."; return; }
+  const btn = $("#recoverySubmit"); btn.disabled = true;
+  const { error } = await db.auth.updateUser({ password: next });
+  btn.disabled = false;
+  if (error) { msg.textContent = error.message || "Could not set the new password. Request a fresh reset link and try again."; return; }
+  try { await db.auth.signOut({ scope: "others" }); } catch (_) {}
+  $("#recoveryCard").hidden = true;
+  history.replaceState(null, "", location.pathname);
+  await refresh();
+});
+if (db) db.auth.onAuthStateChange(event => { if (event === "PASSWORD_RECOVERY") showRecovery(); else refresh(); });
+if (/type=recovery/.test(location.hash)) showRecovery();
 refresh();
