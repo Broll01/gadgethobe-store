@@ -293,6 +293,8 @@ tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
       <a href="#" data-nav="inventory">📦 Inventory</a>
       <a href="#" data-nav="purchases">🧾 Purchases &amp; Suppliers</a>
       <a href="#" data-nav="warranty">🛡️ Warranty Claims</a>
+      <div class="nav-label agent-hide">Finance</div>
+      <a href="#" data-nav="accounts" class="agent-hide">💰 Accounts</a>
       <div class="nav-label">Team</div>
       <a href="#" data-nav="staff">🧑‍💼 Sales Staff List</a>
       <a href="#" data-nav="coupons">🎟️ Coupons</a>
@@ -529,6 +531,85 @@ tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
         <div class="card table-card"><div class="table-scroll">
           <table class="simple" aria-label="Warranty claims"><thead><tr><th>Received</th><th>Customer</th><th>Product / Serial</th><th>Issue</th><th>Status</th><th>Resolved</th><th>Action</th></tr></thead>
           <tbody id="warRows"></tbody></table></div></div>
+      </section>
+
+
+      <section id="accountsView" class="hidden">
+        <nav class="breadcrumb"><span>Home</span><span class="sep">/</span><b>Accounts</b></nav>
+        <div class="page-head"><h2>Accounts</h2><span class="sub" id="accSub">Supervisor / admin only</span>
+          <div style="margin-left:auto"><button type="button" class="btn btn-primary" id="accReloadBtn">Reload &#10227;</button></div></div>
+        <div class="banner" id="accBanner"></div>
+        <div class="dash-grid" id="accBalanceCards"></div>
+
+        <div class="card card-pad" style="margin-bottom:20px">
+          <h3 class="card-title"><span class="ico">🏦</span>Add Account</h3>
+          <div class="form-grid">
+            <div class="field"><label for="accName">Account Name *</label><input id="accName" placeholder="e.g. Cash Drawer / bKash Personal / Bank"></div>
+            <div class="field"><label for="accType">Type</label><select id="accType"><option value="cash">Cash</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="bank">Bank</option></select></div>
+            <div class="field"><label for="accOpening">Opening Balance (৳)</label><input id="accOpening" type="number" placeholder="0"></div>
+          </div>
+          <p style="color:var(--muted);margin:0 0 12px">Balance = opening + cash in − cash out − expenses + order payments (matched by payment type) + COD collected (cash). If several accounts share a type, payments go to the first one — approximate.</p>
+          <div style="text-align:right"><button class="btn btn-primary" id="accSaveBtn" type="button">Save Account</button></div>
+        </div>
+
+        <div class="dash-cols">
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">💸</span>Add Expense</h3>
+            <div class="field"><label for="expAccount">Account *</label><select id="expAccount"></select></div>
+            <div class="field"><label for="expCategory">Category</label><select id="expCategory">
+              <option>Rent</option><option>Salary</option><option>Marketing</option><option>Courier</option><option>Packaging</option><option>Internet</option><option>Transport</option><option>Other</option></select></div>
+            <div class="field"><label for="expAmount">Amount (৳) *</label><input id="expAmount" type="number" min="0" placeholder="0"></div>
+            <div class="field"><label for="expDate">Date</label><input id="expDate" type="date"></div>
+            <div class="field"><label for="expNote">Note</label><input id="expNote" placeholder="Expense note"></div>
+            <div style="text-align:right"><button class="btn btn-primary" id="expSaveBtn" type="button">Save Expense</button></div>
+          </div>
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">🔁</span>Cash In / Out</h3>
+            <div class="field"><label for="cashAccount">Account *</label><select id="cashAccount"></select></div>
+            <div class="field"><label for="cashType">Type</label><select id="cashType"><option value="in">Cash In</option><option value="out">Cash Out</option></select></div>
+            <div class="field"><label for="cashCategory">Category</label><select id="cashCategory">
+              <option>Owner Investment</option><option>Owner Withdrawal</option><option>Transfer</option><option>Loan</option><option>Other</option></select></div>
+            <div class="field"><label for="cashAmount">Amount (৳) *</label><input id="cashAmount" type="number" min="0" placeholder="0"></div>
+            <div class="field"><label for="cashDate">Date</label><input id="cashDate" type="date"></div>
+            <div class="field"><label for="cashNote">Note / Reference</label><input id="cashNote" placeholder="e.g. transfer to bank, ref…"></div>
+            <div style="text-align:right"><button class="btn btn-primary" id="cashSaveBtn" type="button">Save Entry</button></div>
+          </div>
+        </div>
+
+        <div class="card card-pad" style="margin:20px 0">
+          <h3 class="card-title"><span class="ico">📊</span>Profit / Loss Report</h3>
+          <div class="form-grid">
+            <div class="field"><label for="plRange">Date range</label><select id="plRange">
+              <option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d" selected>Last 30 days</option><option value="month">This month</option><option value="custom">Custom</option></select></div>
+            <div class="field"><label>Custom from → to</label><div class="date-range"><input id="plFrom" type="date"><span class="dash">→</span><input id="plTo" type="date"></div></div>
+          </div>
+          <div style="display:flex;gap:10px;justify-content:flex-end;margin-bottom:12px">
+            <button class="btn btn-ghost" id="plExportBtn" type="button">Export CSV</button>
+            <button class="btn btn-primary" id="plLoadBtn" type="button">Generate Report</button></div>
+          <div id="plReport"></div>
+        </div>
+
+        <div class="card card-pad" style="margin-bottom:20px">
+          <h3 class="card-title"><span class="ico">🧾</span>Daily Closing (today)</h3>
+          <div id="accClosing"></div>
+        </div>
+
+        <div class="card card-pad" style="margin-bottom:20px">
+          <h3 class="card-title"><span class="ico">💸</span>Expenses</h3>
+          <div class="form-grid">
+            <div class="field"><label for="expFilterFrom">From</label><input id="expFilterFrom" type="date"></div>
+            <div class="field"><label for="expFilterTo">To</label><input id="expFilterTo" type="date"></div>
+          </div>
+          <div id="expCatTotals" style="margin-bottom:10px"></div>
+          <div class="table-scroll"><table class="simple" aria-label="Expenses"><thead><tr><th>Date</th><th>Category</th><th>Account</th><th>Note</th><th>Amount</th><th></th></tr></thead>
+          <tbody id="expRows"></tbody></table></div>
+        </div>
+
+        <div class="card card-pad">
+          <h3 class="card-title"><span class="ico">🔁</span>Cash Entries</h3>
+          <div class="table-scroll"><table class="simple" aria-label="Cash entries"><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Account</th><th>Note / Ref</th><th>Amount</th><th></th></tr></thead>
+          <tbody id="cashRows"></tbody></table></div>
+        </div>
       </section>
 
       <section id="listView">
@@ -1063,6 +1144,6 @@ tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="/config.js"></script>
-<script type="module" src="/erp.js?v=20261216o"></script>
+<script type="module" src="/erp.js?v=20261216p"></script>
 </body>
 </html>

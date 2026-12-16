@@ -758,6 +758,20 @@ async function loadDashboard() {
     if (openClaims != null) cards.push(`<div class="card dash-card"><div class="k">Open warranty claims</div><div class="v">${openClaims}</div>
       <div class="s">Received / In Service / Ready</div></div>`);
   } catch (_) { /* warranty_claims table may not exist yet */ }
+  if (!isAgent()) {
+    try {
+      const ad = await fetchAccountsData();
+      if (!ad.error) {
+        const bal = accountBalances(ad);
+        const totBal = Object.values(bal).reduce((t, v) => t + v, 0);
+        const pl30 = computePL(ad, startOf(29), new Date());
+        cards.push(`<div class="card dash-card"><div class="k">Total balance (accounts)</div><div class="v">${money(totBal)}</div>
+          <div class="s">${ad.accounts.length} account(s)</div></div>`);
+        cards.push(`<div class="card dash-card"><div class="k">Net profit (30 days)</div><div class="v">${money(pl30.net)}</div>
+          <div class="s">Sales ${money(pl30.sales)} · Expenses ${money(pl30.expenses)}</div></div>`);
+      }
+    } catch (_) { /* accounts tables may not exist yet */ }
+  }
   $("#dashCards").innerHTML = cards.join("");
   $("#dashSub").textContent = `${all.length} orders loaded`;
   const kvRows = pairs => pairs.length ? pairs.map(([k,v]) =>
@@ -823,6 +837,7 @@ function showView(name) {
   $("#inventoryView").classList.toggle("hidden", name !== "inventory");
   $("#purchasesView").classList.toggle("hidden", name !== "purchases");
   $("#warrantyView").classList.toggle("hidden", name !== "warranty");
+  $("#accountsView").classList.toggle("hidden", name !== "accounts");
   sidebar.classList.remove("open"); scrim.classList.remove("show");
 }
 function backToList() {
@@ -1068,6 +1083,7 @@ document.querySelectorAll("[data-nav]").forEach(a =>
     if (nav === "inventory") { showView("inventory"); loadInventory(); return; }
     if (nav === "purchases") { showView("purchases"); loadPurchases(); return; }
     if (nav === "warranty") { showView("warranty"); loadWarranty(); return; }
+    if (nav === "accounts") { if (isAgent()) { toast("Accounts is for supervisor / admin only.", true); return; } showView("accounts"); loadAccounts(); return; }
     if (nav === "list") clearNewOrderAlert();
     extraFilter = nav === "pre" ? "pre" : nav === "failed" ? "failed" : nav === "followup" ? "followup" : nav === "computer" ? "computer" : null;
     const radioVal = nav === "failed" ? "cancelled" : "all";
@@ -3095,6 +3111,253 @@ $("#warrantyClaimBtn").onclick = () => {
   fillWarrantyFromOrder(currentOrder);
   $("#warIssue").focus();
   window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+
+/* ---------------- Accounts (Phase 3, supervisor+admin) ---------------- */
+let accData = null; // {accounts, expenses, cashEntries, payments, orders, products, purchases}
+let lastPL = null;
+const accTypeLabel = t => ({ cash: "Cash", bkash: "bKash", nagad: "Nagad", bank: "Bank" }[t] || t || "Cash");
+function payTypeToAccType(t) {
+  const s = String(t || "").toLowerCase();
+  if (s.includes("bkash")) return "bkash";
+  if (s.includes("nagad")) return "nagad";
+  if (s.includes("bank") || s.includes("card") || s.includes("online") || s.includes("visa") || s.includes("master")) return "bank";
+  return "cash"; // Cash on Delivery, Rocket, Cash, other
+}
+async function fetchAccountsData() {
+  const [acc, exp, cash, pays, ords, prods, purs] = await Promise.all([
+    db.from("accounts").select("*").order("created_at", { ascending: true }),
+    db.from("expenses").select("*").order("expense_date", { ascending: false }).limit(5000),
+    db.from("cash_entries").select("*").order("entry_date", { ascending: false }).limit(5000),
+    db.from("order_payments").select("amount,payment_type,payment_date,created_at").limit(10000),
+    db.from("orders").select(erpColsOk ? ERP_COLS : BASE_COLS).order("created_at", { ascending: false }).limit(5000),
+    db.from("products").select("id,name,stock,cost_price").limit(2000),
+    db.from("purchases").select("total_cost,paid").limit(5000),
+  ]);
+  const err = acc.error || exp.error || cash.error;
+  return {
+    error: err ? err.message : null,
+    accounts: acc.data || [], expenses: exp.data || [], cashEntries: cash.data || [],
+    payments: pays.data || [], orders: (ords.data || []).filter(o => !o.deleted_at),
+    products: prods.data || [], purchases: purs.data || [],
+  };
+}
+function accountBalances(d) {
+  const bal = {};
+  for (const a of d.accounts) bal[a.id] = Number(a.opening_balance || 0);
+  const firstOfType = t => d.accounts.find(a => (a.type || "cash") === t);
+  for (const e of d.cashEntries) if (bal[e.account_id] != null)
+    bal[e.account_id] += (e.type === "out" ? -1 : 1) * Number(e.amount || 0);
+  for (const e of d.expenses) if (bal[e.account_id] != null) bal[e.account_id] -= Number(e.amount || 0);
+  for (const p of d.payments) {
+    const a = firstOfType(payTypeToAccType(p.payment_type));
+    if (a) bal[a.id] += Number(p.amount || 0);
+  }
+  const cashAcc = firstOfType("cash");
+  if (cashAcc) bal[cashAcc.id] += d.orders.reduce((t, o) => t + Number(o.cod_collected || 0), 0);
+  return bal;
+}
+function plRangeDates() {
+  const v = $("#plRange")?.value || "30d";
+  const now = new Date(); const start = new Date(now); start.setHours(0, 0, 0, 0);
+  let from = new Date(start), to = new Date(now); to.setHours(23, 59, 59, 999);
+  if (v === "7d") from.setDate(from.getDate() - 6);
+  else if (v === "30d") from.setDate(from.getDate() - 29);
+  else if (v === "month") from = new Date(now.getFullYear(), now.getMonth(), 1);
+  else if (v === "custom") {
+    if ($("#plFrom").value) from = new Date($("#plFrom").value + "T00:00:00");
+    if ($("#plTo").value) to = new Date($("#plTo").value + "T23:59:59");
+  }
+  return { from, to };
+}
+function computePL(d, from, to) {
+  const inR = iso => { const t = new Date(iso); return t >= from && t <= to; };
+  const delivered = d.orders.filter(o => o.status === "delivered" && inR(o.created_at));
+  const sales = delivered.reduce((t, o) => t + Number(o.total || 0), 0);
+  const costById = Object.fromEntries(d.products.map(p => [p.id, Number(p.cost_price || 0)]));
+  let cogs = 0, missingCost = 0;
+  for (const o of delivered) for (const x of itemsOf(o)) {
+    const pid = x.product_id || x.id;
+    const cost = pid != null ? costById[pid] : undefined;
+    if (!cost) missingCost++;
+    cogs += itemQty(x) * Number(cost || 0);
+  }
+  const courierCost = delivered.reduce((t, o) =>
+    t + (Number(o.shipping_paid || 0) > 0 ? Number(o.shipping_paid) : Number(o.shipping_total ?? o.delivery_charge ?? 0)), 0);
+  const expenses = d.expenses.filter(e => inR(e.expense_date || e.created_at))
+    .reduce((t, e) => t + Number(e.amount || 0), 0);
+  const gross = sales - cogs;
+  const supplierDue = d.purchases.reduce((t, x) => t + Math.max(0, Number(x.total_cost || 0) - Number(x.paid || 0)), 0);
+  const customerDue = d.orders.filter(o => !["cancelled", "returned", "refunded"].includes(o.status))
+    .reduce((t, o) => t + dueOf(o), 0);
+  const inventoryValue = d.products.reduce((t, p) => t + Number(p.stock || 0) * Number(p.cost_price || 0), 0);
+  return { deliveredCount: delivered.length, sales, cogs, missingCost, gross, courierCost, expenses,
+    net: gross - courierCost - expenses, supplierDue, customerDue, inventoryValue };
+}
+function renderPL() {
+  if (!accData) return;
+  const { from, to } = plRangeDates();
+  const pl = computePL(accData, from, to);
+  lastPL = { ...pl, from, to };
+  const row = (k, v, bold) => `<div class="kv"><span class="k">${esc(k)}</span><span class="v" ${bold ? 'style="font-size:16px"' : ""}>${v}</span></div>`;
+  $("#plReport").innerHTML =
+    row(`Sales (delivered, ${pl.deliveredCount} orders)`, money(pl.sales)) +
+    row("COGS (product cost)", "− " + money(pl.cogs)) +
+    (pl.missingCost ? `<p class="form-msg error">⚠️ ${pl.missingCost} delivered item(s) have no cost price set — COGS/profit is understated. Set cost price in Inventory / Product Admin.</p>` : "") +
+    row("Gross profit", money(pl.gross), true) +
+    row("Courier cost (delivered)", "− " + money(pl.courierCost)) +
+    row("Expenses", "− " + money(pl.expenses)) +
+    row("Net profit", money(pl.net), true) +
+    `<div style="border-top:1px dashed var(--line);margin-top:8px;padding-top:4px">` +
+    row("Supplier due (all time)", money(pl.supplierDue)) +
+    row("Customer due (open orders)", money(pl.customerDue)) +
+    row("Inventory value at cost", money(pl.inventoryValue)) + `</div>`;
+}
+function renderAccClosing(d) {
+  const today = new Date().toISOString().slice(0, 10);
+  const isToday = iso => String(iso || "").slice(0, 10) === today;
+  const pays = d.payments.filter(p => isToday(p.payment_date || p.created_at));
+  const byType = {};
+  for (const p of pays) byType[accTypeLabel(payTypeToAccType(p.payment_type))] =
+    (byType[accTypeLabel(payTypeToAccType(p.payment_type))] || 0) + Number(p.amount || 0);
+  const codToday = d.orders.filter(o => isToday(o.created_at))
+    .reduce((t, o) => t + Number(o.cod_collected || 0), 0);
+  const expToday = d.expenses.filter(e => isToday(e.expense_date || e.created_at))
+    .reduce((t, e) => t + Number(e.amount || 0), 0);
+  const cashIn = d.cashEntries.filter(e => e.type !== "out" && isToday(e.entry_date || e.created_at))
+    .reduce((t, e) => t + Number(e.amount || 0), 0);
+  const cashOut = d.cashEntries.filter(e => e.type === "out" && isToday(e.entry_date || e.created_at))
+    .reduce((t, e) => t + Number(e.amount || 0), 0);
+  const payTotal = pays.reduce((t, p) => t + Number(p.amount || 0), 0);
+  const row = (k, v) => `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`;
+  $("#accClosing").innerHTML =
+    Object.entries(byType).map(([k, v]) => row(`Payments today — ${k}`, money(v))).join("") +
+    row("Payments today (total)", money(payTotal)) +
+    row("COD collected (orders placed today)", money(codToday)) +
+    row("Cash in today", money(cashIn)) +
+    row("Cash out today", "− " + money(cashOut)) +
+    row("Expenses today", "− " + money(expToday)) +
+    row("Net cash movement today", money(payTotal + codToday + cashIn - cashOut - expToday));
+}
+async function loadAccounts() {
+  if (isAgent()) { toast("Accounts is for supervisor / admin only.", true); showView("list"); return; }
+  $("#accSub").textContent = "Loading…";
+  accData = await fetchAccountsData();
+  const banner = $("#accBanner");
+  if (accData.error) {
+    banner.textContent = "Accounts tables are not set up yet (" + accData.error + "). Run the accounts SQL migration in Supabase.";
+    banner.classList.add("show");
+  } else banner.classList.remove("show");
+  const d = accData;
+  const bal = accountBalances(d);
+  const total = Object.values(bal).reduce((t, v) => t + v, 0);
+  $("#accBalanceCards").innerHTML =
+    d.accounts.map(a => `<div class="card dash-card"><div class="k">${esc(a.name)} · ${esc(accTypeLabel(a.type))}</div>
+      <div class="v">${money(bal[a.id])}</div><div class="s">Opening ${money(a.opening_balance)}</div></div>`).join("") +
+    `<div class="card dash-card"><div class="k">Total balance</div><div class="v">${money(total)}</div>
+      <div class="s">${d.accounts.length} account(s)${d.accounts.length ? "" : " — add your first account below"}</div></div>`;
+  const opts = d.accounts.map(a => `<option value="${a.id}">${esc(a.name)} (${esc(accTypeLabel(a.type))})</option>`).join("")
+    || `<option value="">No accounts yet</option>`;
+  $("#expAccount").innerHTML = opts; $("#cashAccount").innerHTML = opts;
+  if (!$("#expDate").value) $("#expDate").value = todayStr();
+  if (!$("#cashDate").value) $("#cashDate").value = todayStr();
+  renderExpenses(); renderCashEntries(); renderPL(); renderAccClosing(d);
+  $("#accSub").textContent = `${d.accounts.length} accounts · ${d.expenses.length} expenses · ${d.cashEntries.length} cash entries`;
+}
+function accName(id) { const a = (accData?.accounts || []).find(x => x.id === id); return a ? a.name : "—"; }
+function renderExpenses() {
+  if (!accData) return;
+  const from = $("#expFilterFrom").value, to = $("#expFilterTo").value;
+  const rows = accData.expenses.filter(e => {
+    const day = String(e.expense_date || e.created_at || "").slice(0, 10);
+    return (!from || day >= from) && (!to || day <= to);
+  });
+  const byCat = {};
+  for (const e of rows) byCat[e.category || "Other"] = (byCat[e.category || "Other"] || 0) + Number(e.amount || 0);
+  $("#expCatTotals").innerHTML = Object.entries(byCat).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `<span class="pay-pill" style="margin:0 6px 6px 0">${esc(k)}: ${money(v)}</span>`).join("")
+    + (rows.length ? `<b>Total ${money(rows.reduce((t, e) => t + Number(e.amount || 0), 0))}</b>` : "");
+  $("#expRows").innerHTML = rows.length ? rows.map(e => `<tr>
+    <td>${esc(String(e.expense_date || e.created_at || "").slice(0, 10))}</td><td>${esc(e.category || "Other")}</td>
+    <td>${esc(accName(e.account_id))}</td><td>${esc(e.note || "—")}</td><td><b>${money(e.amount)}</b></td>
+    <td><button type="button" class="btn btn-ghost" data-exp-del="${e.id}">Delete</button></td></tr>`).join("")
+    : `<tr><td colspan="6" style="color:var(--muted)">No expenses in this period.</td></tr>`;
+  $("#expRows").querySelectorAll("[data-exp-del]").forEach(b => b.onclick = async () => {
+    if (!await confirmDialog("Delete this expense?")) return;
+    const { error } = await db.from("expenses").delete().eq("id", b.dataset.expDel);
+    if (error) { toast("Delete failed: " + error.message, true); return; }
+    toast("Expense deleted."); loadAccounts();
+  });
+}
+function renderCashEntries() {
+  if (!accData) return;
+  const rows = accData.cashEntries;
+  $("#cashRows").innerHTML = rows.length ? rows.map(e => `<tr>
+    <td>${esc(String(e.entry_date || e.created_at || "").slice(0, 10))}</td>
+    <td>${e.type === "out" ? "Cash Out" : "Cash In"}</td><td>${esc(e.category || "—")}</td>
+    <td>${esc(accName(e.account_id))}</td><td>${esc(e.note || e.reference || "—")}</td>
+    <td><b>${e.type === "out" ? "− " : "+ "}${money(e.amount)}</b></td>
+    <td><button type="button" class="btn btn-ghost" data-cash-del="${e.id}">Delete</button></td></tr>`).join("")
+    : `<tr><td colspan="7" style="color:var(--muted)">No cash entries yet.</td></tr>`;
+  $("#cashRows").querySelectorAll("[data-cash-del]").forEach(b => b.onclick = async () => {
+    if (!await confirmDialog("Delete this cash entry?")) return;
+    const { error } = await db.from("cash_entries").delete().eq("id", b.dataset.cashDel);
+    if (error) { toast("Delete failed: " + error.message, true); return; }
+    toast("Entry deleted."); loadAccounts();
+  });
+}
+$("#accReloadBtn").onclick = loadAccounts;
+$("#accSaveBtn").onclick = async () => {
+  if (isAgent()) return;
+  const name = $("#accName").value.trim();
+  if (!name) { toast("Account name is required.", true); return; }
+  const { error } = await db.from("accounts").insert({
+    name, type: $("#accType").value, opening_balance: Number($("#accOpening").value) || 0 });
+  if (error) { toast("Account save failed: " + error.message, true); return; }
+  toast("Account saved."); $("#accName").value = ""; $("#accOpening").value = ""; loadAccounts();
+};
+$("#expSaveBtn").onclick = async () => {
+  if (isAgent()) return;
+  const amount = Number($("#expAmount").value) || 0;
+  if (!$("#expAccount").value) { toast("Add an account first.", true); return; }
+  if (!amount) { toast("Expense amount is required.", true); return; }
+  const { error } = await db.from("expenses").insert({
+    account_id: $("#expAccount").value, category: $("#expCategory").value, amount,
+    expense_date: $("#expDate").value || todayStr(), note: $("#expNote").value.trim() || null });
+  if (error) { toast("Expense save failed: " + error.message, true); return; }
+  toast("Expense saved."); $("#expAmount").value = ""; $("#expNote").value = ""; loadAccounts();
+};
+$("#cashSaveBtn").onclick = async () => {
+  if (isAgent()) return;
+  const amount = Number($("#cashAmount").value) || 0;
+  if (!$("#cashAccount").value) { toast("Add an account first.", true); return; }
+  if (!amount) { toast("Amount is required.", true); return; }
+  const note = $("#cashNote").value.trim();
+  const { error } = await db.from("cash_entries").insert({
+    account_id: $("#cashAccount").value, type: $("#cashType").value, category: $("#cashCategory").value,
+    amount, entry_date: $("#cashDate").value || todayStr(), note: note || null, reference: note || null });
+  if (error) { toast("Entry save failed: " + error.message, true); return; }
+  toast("Cash entry saved."); $("#cashAmount").value = ""; $("#cashNote").value = ""; loadAccounts();
+};
+$("#expFilterFrom").addEventListener("change", renderExpenses);
+$("#expFilterTo").addEventListener("change", renderExpenses);
+$("#plLoadBtn").onclick = renderPL;
+$("#plRange").addEventListener("change", renderPL);
+$("#plExportBtn").onclick = () => {
+  if (!lastPL) renderPL();
+  if (!lastPL) return;
+  const p = lastPL;
+  const lines = [["Gadgethobe Profit/Loss", p.from.toISOString().slice(0, 10) + " to " + p.to.toISOString().slice(0, 10)],
+    ["Sales (delivered)", p.sales], ["Delivered orders", p.deliveredCount], ["COGS", p.cogs],
+    ["Items missing cost price", p.missingCost], ["Gross profit", p.gross], ["Courier cost", p.courierCost],
+    ["Expenses", p.expenses], ["Net profit", p.net], ["Supplier due", p.supplierDue],
+    ["Customer due", p.customerDue], ["Inventory value at cost", p.inventoryValue]];
+  const csv = "﻿" + lines.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "gadgethobe-profit-loss.csv"; a.click();
+  URL.revokeObjectURL(a.href);
 };
 
 
