@@ -164,6 +164,46 @@ $("#loginForm").addEventListener("submit", async e => {
 });
 $("#logoutBtn").onclick = async () => { await db.auth.signOut(); location.reload(); };
 
+/* Change password (same Supabase login for ERP, Product Admin and account) */
+function closeChangePass() {
+  $("#changePassBack").classList.remove("show");
+  $("#changePassForm").reset();
+  const m = $("#changePassMsg"); m.textContent = ""; m.className = "form-msg";
+}
+$("#changePassNav").onclick = e => {
+  e.preventDefault();
+  $("#sidebar").classList.remove("open"); $("#scrim").classList.remove("show");
+  $("#changePassBack").classList.add("show");
+  $("#cpCurrent").focus();
+};
+$("#changePassCancel").onclick = closeChangePass;
+$("#changePassBack").addEventListener("click", e => { if (e.target === e.currentTarget) closeChangePass(); });
+$("#changePassForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msg = $("#changePassMsg");
+  const current = $("#cpCurrent").value, next = $("#cpNew").value, confirm = $("#cpConfirm").value;
+  const fail = t => { msg.textContent = t; msg.className = "form-msg error"; };
+  if (next.length < 8) { fail("New password must be at least 8 characters."); return; }
+  if (next !== confirm) { fail("New password and confirmation do not match."); return; }
+  if (next === current) { fail("New password must be different from the current password."); return; }
+  const btn = $("#changePassSubmit");
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Changing…';
+  msg.textContent = ""; msg.className = "form-msg";
+  try {
+    const { error: reauthError } = await db.auth.signInWithPassword({ email: user.email, password: current });
+    if (reauthError) { fail("Current password is incorrect."); return; }
+    const { error } = await db.auth.updateUser({ password: next });
+    if (error) { fail(error.message || "Could not change the password. Please try again."); return; }
+    let othersOut = true;
+    try { const { error: soError } = await db.auth.signOut({ scope: "others" }); if (soError) othersOut = false; }
+    catch (_) { othersOut = false; }
+    closeChangePass();
+    toast(othersOut ? "Password changed. Other sessions signed out." : "Password changed.");
+  } finally {
+    btn.disabled = false; btn.textContent = "Change password";
+  }
+});
+
 /* Sidebar (mobile) */
 const sidebar = $("#sidebar"), scrim = $("#scrim");
 $("#hamburger").onclick = () => { sidebar.classList.add("open"); scrim.classList.add("show"); };
