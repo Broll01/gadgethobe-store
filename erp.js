@@ -379,6 +379,7 @@ function fillStatusSelects() {
   $("#dStatus").innerHTML = statusOpts;
   $("#eStatus").innerHTML = statusOpts;
   $("#dSubStatus").innerHTML = subOpts;
+  $("#eSubStatus").innerHTML = subOpts;
 }
 function updateBulkBar() {
   $("#bulkBar").classList.toggle("show", selected.size > 0);
@@ -896,6 +897,7 @@ function renderEditItems() {
     <div class="row"><span>Extra Charge</span><span>${money(t.extra)}</span></div>
     <div class="row"><span>Courier Charge</span><span>${money(t.courierCharge)}</span></div>
     <div class="row grand"><span>Total</span><span>${money(t.total)}</span></div>`;
+  if ($("#ePaySummary")) updateEditPaySummary();
 
   const bind = (attr, fn) => $("#editItemRows").querySelectorAll(`[${attr}]`).forEach(el =>
     el.addEventListener("change", () => fn(Number(el.getAttribute(attr)), el)));
@@ -943,6 +945,45 @@ $("#prodSearch").addEventListener("input", e => {
   }, 300);
 });
 
+let editPaymentsSum = 0;
+function clearAddPaymentFields() {
+  $("#eAddPayAmount").value = "";
+  $("#eAddPayCharge").value = 0;
+  $("#eAddPayType").value = "";
+  $("#eAddPayRef").value = "";
+  $("#eAddPayNote").value = "";
+  $("#eAddPayDate").value = new Date().toISOString().slice(0, 10);
+}
+function updateEditPaySummary() {
+  const t = editTotalsCalc();
+  const due = Math.max(0, t.total - editPaymentsSum);
+  $("#ePaySummary").innerHTML =
+    `Total <b>${money(t.total)}</b> · Paid <b style="color:#2e7d32">${money(editPaymentsSum)}</b> · Due <b style="color:#c62828">${money(due)}</b>`;
+}
+async function loadEditPayments(o) {
+  const wrap = $("#ePaymentList");
+  editPaymentsSum = o ? totalPaidOf(o) : 0;
+  if (!o?.id) {
+    wrap.innerHTML = `<p style="color:var(--muted);margin:0">No payments yet — add one below if the customer has already paid.</p>`;
+    updateEditPaySummary();
+    return;
+  }
+  const { data, error } = await db.from("order_payments")
+    .select("amount,charge,payment_type,reference,note,payment_date,created_at")
+    .eq("order_id", o.id).order("created_at", { ascending: false });
+  if (error) {
+    wrap.innerHTML = `<p style="color:var(--muted);margin:0">Payments not available: ${esc(error.message)}</p>`;
+    updateEditPaySummary();
+    return;
+  }
+  const rows = data || [];
+  editPaymentsSum = rows.reduce((s, p) => s + Number(p.amount || 0), 0);
+  wrap.innerHTML = rows.length
+    ? rows.map(p => `<div class="kv"><span class="k">${esc(fmtDate(p.payment_date || p.created_at).date)} · ${esc(p.payment_type || "—")}<br><small>${esc(p.reference || "")}${p.note ? " · " + esc(p.note) : ""}</small></span><span class="v">${money(p.amount)}</span></div>`).join("")
+    : `<p style="color:var(--muted);margin:0">No payments recorded yet.</p>`;
+  updateEditPaySummary();
+}
+
 function fillEditForm(o) {
   editItems = o ? JSON.parse(JSON.stringify(itemsOf(o))) : [];
   $("#bName").value = o?.customer_name || "";
@@ -968,12 +1009,15 @@ function fillEditForm(o) {
   $("#eDiscountType").value = "Fixed";
   $("#eCoupon").value = o?.coupon || "";
   $("#eStatus").value = o?.status || "pending";
+  $("#eSubStatus").value = SUB_STATUSES.includes(o?.sub_status) ? o.sub_status : "";
+  $("#eOrderNotes").value = cleanNote(o?.order_notes);
   $("#eSource").value = ["Website","Call","WhatsApp","Facebook","Referred","Old Client","Manual","App"].includes(o?.order_source)
     ? o.order_source : "Manual";
   $("#eConcern").value = ["Gadgethobe","Gadgethobe Computer"].includes(o?.order_concern)
     ? o.order_concern : "Gadgethobe";
   $("#ePayType").value = ["cod","bkash","nagad","card","bank"].includes(o?.payment_method) ? o.payment_method : "cod";
-  $("#eNote").value = cleanNote(o?.order_notes);
+  clearAddPaymentFields();
+  loadEditPayments(o);
   $("#prodSearch").value = "";
   $("#prodResults").classList.remove("show");
   renderEditItems();
@@ -1030,9 +1074,22 @@ $("#editSaveBtn").onclick = async () => {
   const phone = $("#bPhone").value.trim();
   if (!name || !phone) { toast("Customer name and phone are required.", true); return; }
   if (!editItems.length) { toast("Add at least one product.", true); return; }
+  const addPay = {
+    amount: Number($("#eAddPayAmount").value) || 0,
+    charge: Number($("#eAddPayCharge").value) || 0,
+    type: $("#eAddPayType").value,
+    ref: $("#eAddPayRef").value.trim(),
+    note: $("#eAddPayNote").value.trim(),
+    date: $("#eAddPayDate").value || null,
+  };
+  if (addPay.amount > 0 && (!addPay.type || !addPay.ref || !addPay.note)) {
+    toast("To add a payment, fill Payment Type, Payment Reference and Payment Note.", true);
+    return;
+  }
+  const prevStatus = editOrderId ? currentOrder?.status : null;
 
   const t = editTotalsCalc();
-  const note = cleanNote($("#eNote").value);
+  const note = cleanNote($("#eOrderNotes").value);
   const payload = {
     customer_name: name,
     email: $("#bEmail").value.trim() || null,
@@ -1052,6 +1109,7 @@ $("#editSaveBtn").onclick = async () => {
     delivery_charge: t.courierCharge,
     total: t.total,
     status: $("#eStatus").value,
+    sub_status: $("#eSubStatus").value || null,
     order_source: $("#eSource").value,
     order_concern: $("#eConcern").value,
     payment_method: $("#ePayType").value,
@@ -1071,7 +1129,7 @@ $("#editSaveBtn").onclick = async () => {
   if (editOrderId) {
     ({ data: saved, error } = await db.from("orders").update(payload).eq("id", editOrderId).select().single());
     if (error && /column|does not exist/i.test(error.message)) {
-      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_concern, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
+      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, sub_status, order_source, order_concern, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
       ({ data: saved, error } = await db.from("orders").update(base).eq("id", editOrderId).select().single());
       if (!error) toast("Saved basic fields — run ERP SQL migration for full fields.", true);
     }
@@ -1084,7 +1142,7 @@ $("#editSaveBtn").onclick = async () => {
       payment_status: "unpaid",
     }).select().single());
     if (error && /column|does not exist/i.test(error.message)) {
-      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_concern, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
+      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, sub_status, order_source, order_concern, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
       ({ data: saved, error } = await db.from("orders").insert({
         ...base, order_number: orderNumber, delivery_area: "inside", payment_status: "unpaid",
       }).select().single());
@@ -1098,9 +1156,33 @@ $("#editSaveBtn").onclick = async () => {
   await db.from("order_history").insert({
     order_id: saved.id,
     status: saved.status,
-    note: editOrderId ? "Order edited" : "Order created manually",
+    sub_status: saved.sub_status || null,
+    note: !editOrderId
+      ? `Order created manually · Status: ${STATUS_LABEL[saved.status] || saved.status}${note ? " · " + note : ""}`
+      : prevStatus && prevStatus !== saved.status
+        ? `Status changed: ${STATUS_LABEL[prevStatus] || prevStatus} → ${STATUS_LABEL[saved.status] || saved.status}${note ? " · " + note : ""}`
+        : "Order edited",
     changed_by: user.email,
   });
+  if (addPay.amount > 0) {
+    const { error: pErr } = await db.from("order_payments").insert({
+      order_id: saved.id, amount: addPay.amount, charge: addPay.charge,
+      payment_type: addPay.type, reference: addPay.ref, note: addPay.note,
+      payment_date: addPay.date, created_by: user.email,
+    });
+    if (pErr) {
+      toast(`Order saved, but payment add failed: ${pErr.message}`, true);
+    } else {
+      try { await recalcPaid(saved); }
+      catch (e) { toast("Payment saved but order total update failed: " + e.message, true); }
+      await db.from("order_history").insert({
+        order_id: saved.id, status: saved.status,
+        note: `Payment received: ${money(addPay.amount)} via ${addPay.type} (${addPay.ref})`,
+        changed_by: user.email,
+      });
+      clearAddPaymentFields();
+    }
+  }
   currentOrder = saved;
   toast(editOrderId ? `Order ${saved.order_number} updated.` : `Order ${saved.order_number} created.`);
   renderDetail(saved);
