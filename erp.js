@@ -970,6 +970,8 @@ function fillEditForm(o) {
   $("#eStatus").value = o?.status || "pending";
   $("#eSource").value = ["Website","Call","WhatsApp","Facebook","Referred","Old Client","Manual","App"].includes(o?.order_source)
     ? o.order_source : "Manual";
+  $("#eConcern").value = ["Gadgethobe","Gadgethobe Computer"].includes(o?.order_concern)
+    ? o.order_concern : "Gadgethobe";
   $("#ePayType").value = ["cod","bkash","nagad","card","bank"].includes(o?.payment_method) ? o.payment_method : "cod";
   $("#eNote").value = cleanNote(o?.order_notes);
   $("#prodSearch").value = "";
@@ -1051,6 +1053,7 @@ $("#editSaveBtn").onclick = async () => {
     total: t.total,
     status: $("#eStatus").value,
     order_source: $("#eSource").value,
+    order_concern: $("#eConcern").value,
     payment_method: $("#ePayType").value,
     order_notes: note || null,
     shipping_name: $("#sName").value.trim() || null,
@@ -1068,7 +1071,7 @@ $("#editSaveBtn").onclick = async () => {
   if (editOrderId) {
     ({ data: saved, error } = await db.from("orders").update(payload).eq("id", editOrderId).select().single());
     if (error && /column|does not exist/i.test(error.message)) {
-      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
+      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_concern, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
       ({ data: saved, error } = await db.from("orders").update(base).eq("id", editOrderId).select().single());
       if (!error) toast("Saved basic fields — run ERP SQL migration for full fields.", true);
     }
@@ -1081,7 +1084,7 @@ $("#editSaveBtn").onclick = async () => {
       payment_status: "unpaid",
     }).select().single());
     if (error && /column|does not exist/i.test(error.message)) {
-      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
+      const { city, division, district, area, discount, extra_charge, coupon, shipping_total, shipping_paid, order_source, order_concern, order_notes, shipping_name, shipping_email, shipping_phone, shipping_city, shipping_address, ...base } = payload;
       ({ data: saved, error } = await db.from("orders").insert({
         ...base, order_number: orderNumber, delivery_area: "inside", payment_status: "unpaid",
       }).select().single());
