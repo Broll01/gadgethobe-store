@@ -1086,14 +1086,6 @@ $("#custSearch").addEventListener("input", e => {
 });
 
 let editPaymentsSum = 0;
-function clearAddPaymentFields() {
-  $("#eAddPayAmount").value = "";
-  $("#eAddPayCharge").value = 0;
-  $("#eAddPayType").value = "";
-  $("#eAddPayRef").value = "";
-  $("#eAddPayNote").value = "";
-  $("#eAddPayDate").value = new Date().toISOString().slice(0, 10);
-}
 function updateEditPaySummary() {
   const t = editTotalsCalc();
   const due = Math.max(0, t.total - editPaymentsSum);
@@ -1104,7 +1096,7 @@ async function loadEditPayments(o) {
   const wrap = $("#ePaymentList");
   editPaymentsSum = o ? totalPaidOf(o) : 0;
   if (!o?.id) {
-    wrap.innerHTML = `<p style="color:var(--muted);margin:0">No payments yet — add one below if the customer has already paid.</p>`;
+    wrap.innerHTML = `<p style="color:var(--muted);margin:0">No payments yet — payment is taken from the order detail page after saving.</p>`;
     updateEditPaySummary();
     return;
   }
@@ -1189,7 +1181,6 @@ function fillEditForm(o) {
   $("#eConcern").value = ["Gadgethobe","Gadgethobe Computer"].includes(o?.order_concern)
     ? o.order_concern : "Gadgethobe";
   $("#ePayType").value = ["cod","bkash","nagad","card","bank"].includes(o?.payment_method) ? o.payment_method : "cod";
-  clearAddPaymentFields();
   loadEditPayments(o);
   renderEditItems();
 }
@@ -1245,18 +1236,6 @@ $("#editSaveBtn").onclick = async () => {
   if (editTotalsCalc().total <= 0) missing.push("Total amount (must be more than 0)");
   if (missing.length) { toast("Missing: " + missing.join(", "), true); return; }
 
-  const addPay = {
-    amount: Number($("#eAddPayAmount").value) || 0,
-    charge: Number($("#eAddPayCharge").value) || 0,
-    type: $("#eAddPayType").value,
-    ref: $("#eAddPayRef").value.trim(),
-    note: $("#eAddPayNote").value.trim(),
-    date: $("#eAddPayDate").value || null,
-  };
-  if (addPay.amount > 0 && (!addPay.type || !addPay.ref || !addPay.note)) {
-    toast("To add a payment, fill Payment Type, Payment Reference and Payment Note.", true);
-    return;
-  }
   const prevStatus = editOrderId ? currentOrder?.status : null;
   const t = editTotalsCalc();
   const note = cleanNote($("#eOrderNotes").value);
@@ -1336,7 +1315,11 @@ $("#editSaveBtn").onclick = async () => {
 
   btn.disabled = false;
   btn.textContent = btnLabel;
-  if (error || !saved) { toast("Save failed: " + (error?.message || "unknown error"), true); return; }
+  if (error || !saved) {
+    console.error("ERP order save failed:", error, "payload keys:", Object.keys(payload), "payload:", payload);
+    toast("Save failed: " + (error?.message || "unknown error"), true);
+    return;
+  }
   saved = { ...payload, ...saved };
 
   await db.from("order_history").insert({
@@ -1350,25 +1333,6 @@ $("#editSaveBtn").onclick = async () => {
         : "Order edited",
     changed_by: user.email,
   });
-  if (addPay.amount > 0) {
-    const { error: pErr } = await db.from("order_payments").insert({
-      order_id: saved.id, amount: addPay.amount, charge: addPay.charge,
-      payment_type: addPay.type, reference: addPay.ref, note: addPay.note,
-      payment_date: addPay.date, created_by: user.email,
-    });
-    if (pErr) {
-      toast(`Order saved, but payment add failed: ${pErr.message}`, true);
-    } else {
-      try { await recalcPaid(saved); }
-      catch (e) { toast("Payment saved but order total update failed: " + e.message, true); }
-      await db.from("order_history").insert({
-        order_id: saved.id, status: saved.status,
-        note: `Payment received: ${money(addPay.amount)} via ${addPay.type} (${addPay.ref})`,
-        changed_by: user.email,
-      });
-      clearAddPaymentFields();
-    }
-  }
   currentOrder = saved;
   toast(editOrderId ? `Order ${saved.order_number} updated.` : `Order ${saved.order_number} created.`);
   renderDetail(saved);

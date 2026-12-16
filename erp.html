@@ -521,16 +521,14 @@ details.history-box summary{cursor:pointer;font-weight:800;color:var(--navy);pad
             <div id="editItemRows"></div>
           </div>
 
-          <!-- 3) Price and Status -->
+          <!-- 3) Price -->
           <div class="card card-pad">
-            <h3 class="card-title"><span class="ico">💰</span>Price and Status</h3>
+            <h3 class="card-title"><span class="ico">💰</span>Price</h3>
             <div class="form-grid">
-              <div class="field"><label for="eStatus">Order status *</label><select id="eStatus"></select></div>
               <div class="field"><label for="eSource">Order Source *</label>
                 <select id="eSource"><option value="">Select Order Source</option><option>Website</option><option>Call</option><option>WhatsApp</option><option>Facebook</option><option>Referred</option><option>Old Client</option><option>Manual</option><option>App</option></select></div>
               <div class="field"><label for="eConcern">Order Concern</label>
                 <select id="eConcern"><option>Gadgethobe</option><option>Gadgethobe Computer</option></select></div>
-              <div class="field"><label for="eSubStatus">Sub-status</label><select id="eSubStatus"></select></div>
               <div class="field"><label for="eSubTotal">Sub Total</label><input id="eSubTotal" type="number" readonly value="0"></div>
               <div class="field"><label for="eCourierCharge">Shipping Total</label><input id="eCourierCharge" type="number" min="0" value="0"></div>
               <div class="field"><label for="eDiscount">Discount</label><input id="eDiscount" type="number" min="0" value="0"></div>
@@ -544,8 +542,6 @@ details.history-box summary{cursor:pointer;font-weight:800;color:var(--navy);pad
               <div class="field"><label for="eTotal">Total Amount</label><input id="eTotal" type="number" min="0" readonly></div>
               <div class="field wide"><label for="eDeliveryInstruction">Delivery Instruction</label>
                 <textarea id="eDeliveryInstruction" rows="2" placeholder="Delivery instruction (optional)"></textarea></div>
-              <div class="field wide"><label for="eOrderNotes">Order notes</label>
-                <textarea id="eOrderNotes" rows="2" placeholder="Order notes"></textarea></div>
             </div>
             <div class="totals" id="editTotals"></div>
             <div class="grand-total" id="eGrandTotal">Total: 0 BDT</div>
@@ -624,23 +620,23 @@ details.history-box summary{cursor:pointer;font-weight:800;color:var(--navy);pad
               <select id="ePayType"><option value="cod">Cash on Delivery</option><option value="bkash">bKash</option><option value="nagad">Nagad</option><option value="card">Card</option><option value="bank">Bank</option></select></div>
             <div id="ePaySummary" style="margin:10px 0;color:var(--muted)"></div>
             <div id="ePaymentList"></div>
-            <h4 style="margin:16px 0 10px">Add Payment</h4>
-            <p style="color:var(--muted);margin:0 0 10px">Optional — fill this to record a payment when you create/update the order.</p>
-            <div class="form-grid">
-              <div class="field"><label>Receivable Amount</label><input id="eAddPayAmount" type="number" min="0" placeholder="0"></div>
-              <div class="field"><label>Charge</label><input id="eAddPayCharge" type="number" min="0" value="0"></div>
-              <div class="field"><label>Payment Type</label><select id="eAddPayType">
-                <option value="">Select Payment Type</option><option>Cash on Delivery</option><option>Online Banking</option>
-                <option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank Transfer</option><option>Card</option></select></div>
-              <div class="field"><label>Payment Date</label><input id="eAddPayDate" type="date"></div>
-              <div class="field"><label>Payment Reference</label><input id="eAddPayRef" placeholder="Transaction / reference ID"></div>
-              <div class="field"><label>Payment Note</label><input id="eAddPayNote" placeholder="Note"></div>
-            </div>
+            <p style="color:var(--muted);margin:10px 0 0">Payment is taken from the order detail page (Make payment) after the order is saved.</p>
           </div>
 
           <div class="card card-pad">
             <details class="history-box"><summary>Order Edit History</summary>
               <div id="editHistory" style="margin-top:12px"></div></details>
+          </div>
+
+          <!-- 9) Order Status (bottom, like Apple Gadgets) -->
+          <div class="card card-pad">
+            <h3 class="card-title"><span class="ico">📌</span>Order Status</h3>
+            <div class="form-grid">
+              <div class="field"><label for="eStatus">Order status *</label><select id="eStatus"></select></div>
+              <div class="field"><label for="eSubStatus">Sub-status</label><select id="eSubStatus"></select></div>
+              <div class="field wide"><label for="eOrderNotes">Order notes</label>
+                <textarea id="eOrderNotes" rows="2" placeholder="Order notes"></textarea></div>
+            </div>
           </div>
 
           <div style="display:flex;justify-content:flex-end;gap:10px">
@@ -701,6 +697,6 @@ details.history-box summary{cursor:pointer;font-weight:800;color:var(--navy);pad
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="/config.js"></script>
-<script type="module" src="/erp.js?v=20261216h"></script>
+<script type="module" src="/erp.js?v=20261216i"></script>
 </body>
 </html>
