@@ -24,7 +24,7 @@ const STATUSES = [
 // Filter radios: exact labels/order from reference; Processing stays in detail/bulk only.
 const FILTER_STATUSES = STATUSES.filter(([v]) => v !== "processing");
 const STATUS_LABEL = Object.fromEntries(STATUSES);
-const SUB_STATUSES = ["", "Customer Confirmation", "Delivery Issue", "Duplicate Order", "Fake Order",
+const SUB_STATUSES = ["", "Customer Confirmation", "Already Ordered", "Delivery Issue", "Duplicate Order", "Fake Order",
   "Network Issue", "No Answer", "Price Issue", "Stock Out", "Test Order"];
 
 const BASE_COLS = "id,order_number,customer_name,phone,address,email,items,subtotal,delivery_area,delivery_charge,total,payment_method,payment_status,status,created_at";
@@ -45,6 +45,12 @@ let extraFilter = null; // "pre" | "failed" | "followup" | null
 let waOrder = null;
 let editItems = [];
 let editOrderId = null; // null = add new
+let userRole = "admin";       // profiles.role: admin | supervisor | agent
+let staffRows = [];           // staff table rows (active + inactive)
+let notices = [];
+let appliedCouponObj = null;  // {id, code, counted} — set only when Apply Coupon validates
+const isAgent = () => userRole === "agent";
+const staffLabel = st => st.code ? `${st.name} (${st.code})` : st.name;
 
 const fmtDate = iso => {
   const d = new Date(iso);
@@ -105,8 +111,8 @@ async function roleCheck() {
   if (session) {
     user = session.user;
     const { data } = await db.from("profiles").select("role").eq("id", user.id).single();
-    if (data?.role === "admin") { showApp(); return; }
-    showLogin("This account does not have admin access.");
+    if (["admin", "supervisor", "agent"].includes(data?.role)) { userRole = data.role; showApp(); return; }
+    showLogin("This account does not have ERP access.");
     return;
   }
   showLogin();
@@ -127,11 +133,21 @@ function showApp() {
   $("#userName").textContent = name;
   $("#userEmail").textContent = email;
   $("#userAvatar").textContent = (name[0] || "A").toUpperCase();
+  $("#userRole").textContent = userRole;
+  applyRoleGating();
   buildStatusRadios();
   fillStatusSelects();
   loadStaff();
+  loadNotices();
   loadCounts();
   loadOrders();
+  startNewOrderPoll();
+}
+function applyRoleGating() {
+  // Agents: no order delete, no staff/coupon/notice editing. Supervisor + admin: full.
+  const hide = isAgent();
+  $("#deleteOrderBtn")?.classList.toggle("hidden", hide);
+  document.querySelectorAll(".agent-hide").forEach(el => el.classList.toggle("hidden", hide));
 }
 $("#loginForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -192,15 +208,42 @@ async function loadCounts() {
   renderCounts();
 }
 async function loadStaff() {
-  if (!erpColsOk) return;
-  const { data, error } = await db.from("orders")
-    .select("assigned_to").not("assigned_to", "is", null).limit(1000);
-  if (error) return;
-  const names = [...new Set((data || []).map(r => (r.assigned_to || "").trim()).filter(Boolean))].sort();
-  staffNames = names;
+  // Staff table first (names + codes); fall back to names seen on orders.
+  let labels = [];
+  const { data: staffData, error: staffErr } = await db.from("staff")
+    .select("id,name,code,team,role,phone,active").order("name");
+  if (!staffErr && staffData) {
+    staffRows = staffData;
+    labels = staffData.filter(st => st.active !== false).map(staffLabel);
+  }
+  if (erpColsOk) {
+    const { data } = await db.from("orders")
+      .select("assigned_to").not("assigned_to", "is", null).limit(1000);
+    const fromOrders = [...new Set((data || []).map(r => (r.assigned_to || "").trim()).filter(Boolean))];
+    labels = [...new Set([...labels, ...fromOrders])];
+  }
+  staffNames = labels.sort();
   const sel = $("#fStaff"), cur = sel.value;
   sel.innerHTML = '<option value="">Select Staff</option>' +
-    names.map(n => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
+    staffNames.map(n => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
+  fillStaffSelects();
+}
+function fillStaffSelects() {
+  const sup = staffRows.filter(st => st.active !== false && ["supervisor", "admin"].includes(st.role)).map(staffLabel);
+  const dSup = $("#dSupervised"), dAsg = $("#dAssigned");
+  if (dSup) {
+    const cur = dSup.value || currentOrder?.supervised_by || (currentOrder ? localStorage.getItem("gh-supervised-" + currentOrder.id) : "") || "";
+    const opts = [...new Set([...sup, cur].filter(Boolean))];
+    dSup.innerHTML = '<option value="">Select Supervised Person</option>' +
+      opts.map(n => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
+  }
+  if (dAsg) {
+    const cur = dAsg.value || currentOrder?.assigned_to || "";
+    const opts = [...new Set([...staffNames, cur].filter(Boolean))];
+    dAsg.innerHTML = '<option value="">Assign…</option>' +
+      opts.map(n => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("") +
+      '<option value="__new__">+ New name…</option>';
+  }
 }
 function statusFilterValue() {
   return document.querySelector('input[name="statusFilter"]:checked')?.value || "all";
@@ -222,6 +265,7 @@ function applyFilters(q, opts = {}) {
     const end = new Date(); end.setHours(23, 59, 59, 999);
     q = q.in("status", ["pending", "confirmed"]).not("followup_at", "is", null).lte("followup_at", end.toISOString());
   }
+  else if (extraFilter === "computer" && erpColsOk) q = q.eq("order_concern", "Gadgethobe Computer");
   else if (extraFilter === "pre") { /* item-level Pre Order: client-filtered in loadOrders */ }
   else if (status !== "all") q = q.eq("status", status);
   if (orderId) q = q.ilike("order_number", `%${orderId}%`);
@@ -734,6 +778,10 @@ function showView(name) {
   $("#detailView").classList.toggle("hidden", name !== "detail");
   $("#editView").classList.toggle("hidden", name !== "edit");
   $("#dashboardView").classList.toggle("hidden", name !== "dashboard");
+  $("#staffView").classList.toggle("hidden", name !== "staff");
+  $("#couponsView").classList.toggle("hidden", name !== "coupons");
+  $("#noticesView").classList.toggle("hidden", name !== "notices");
+  $("#pendingView").classList.toggle("hidden", name !== "pending");
   sidebar.classList.remove("open"); scrim.classList.remove("show");
 }
 function backToList() {
@@ -830,6 +878,7 @@ function renderDetail(o) {
     ["Serial Code", o.serial_code || "—"],
   ].map(([k, v]) => `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join("");
 
+  fillStaffSelects();
   $("#dAssigned").value = o.assigned_to || "";
   $("#dStatus").value = o.status;
   $("#dSubStatus").value = SUB_STATUSES.includes(o.sub_status) ? o.sub_status : "";
@@ -921,7 +970,8 @@ $("#updateBtn").onclick = async () => {
   const status = $("#dStatus").value;
   const sub = $("#dSubStatus").value;
   const note = $("#dNotes").value.trim();
-  const assigned = $("#dAssigned").value.trim();
+  let assigned = $("#dAssigned").value.trim();
+  if (assigned === "__new__") assigned = (prompt("Staff name:") || "").trim();
   const supervised = $("#dSupervised").value.trim();
   const btn = $("#updateBtn");
   btn.disabled = true;
@@ -967,7 +1017,12 @@ document.querySelectorAll("[data-nav]").forEach(a =>
     const nav = a.dataset.nav;
     if (nav === "add") { openEdit(null); return; }
     if (nav === "dashboard") { showView("dashboard"); loadDashboard(); return; }
-    extraFilter = nav === "pre" ? "pre" : nav === "failed" ? "failed" : nav === "followup" ? "followup" : null;
+    if (nav === "staff") { showView("staff"); loadStaffView(); return; }
+    if (nav === "coupons") { showView("coupons"); loadCoupons(); return; }
+    if (nav === "notices") { showView("notices"); loadNotices(); return; }
+    if (nav === "pending-products") { showView("pending"); loadPendingProducts(); return; }
+    if (nav === "list") clearNewOrderAlert();
+    extraFilter = nav === "pre" ? "pre" : nav === "failed" ? "failed" : nav === "followup" ? "followup" : nav === "computer" ? "computer" : null;
     const radioVal = nav === "failed" ? "cancelled" : "all";
     const r = document.querySelector(`input[name="statusFilter"][value="${radioVal}"]`);
     if (r) r.checked = true;
@@ -1066,6 +1121,7 @@ $("#cloneOrderBtn").onclick = async () => {
   openDetail(saved.id);
 };
 $("#deleteOrderBtn").onclick = async () => {
+  if (isAgent()) { toast("Agents cannot delete orders.", true); return; }
   if (!currentOrder) return;
   if (!await confirmDialog(`Delete order ${currentOrder.order_number}? It will be hidden from the list (soft delete).`)) return;
   const { error } = await db.from("orders").update({ deleted_at: new Date().toISOString() }).eq("id", currentOrder.id);
@@ -1412,14 +1468,34 @@ function renderEditItems() {
 }
 ["eExtra","eCourierCharge","eCourierPaid","eDiscount","eDiscountType"].forEach(id =>
   $("#" + id).addEventListener("input", renderEditItems));
-let appliedCoupon = "";
-$("#applyCouponBtn").onclick = () => {
+$("#applyCouponBtn").onclick = async () => {
   const code = $("#eCoupon").value.trim().toUpperCase();
-  if (!code) { toast("Enter a coupon code first.", true); return; }
-  if (!/^[A-Z0-9][A-Z0-9_-]{2,29}$/.test(code)) { toast("Coupon code format is not valid (letters/numbers, min 3 characters).", true); return; }
-  $("#eCoupon").value = code;
-  appliedCoupon = code;
-  toast(`Coupon "${code}" recorded on this order. Discount is manual — set the discount amount.`);
+  const msg = $("#couponMsg");
+  const fail = m => { appliedCouponObj = null; if (msg) { msg.textContent = m; msg.style.color = "var(--red)"; } toast(m, true); };
+  if (!code) { fail("Enter a coupon code first."); return; }
+  const btn = $("#applyCouponBtn"); btn.disabled = true;
+  const { data, error } = await db.from("coupons").select("*").ilike("code", code).limit(1);
+  btn.disabled = false;
+  if (error) { fail("Coupon check failed: " + error.message); return; }
+  const cp = (data || [])[0];
+  if (!cp) { fail(`Coupon "${code}" not found.`); return; }
+  if (cp.active === false) { fail(`Coupon "${code}" is inactive.`); return; }
+  if (cp.expires_at && new Date(cp.expires_at) < new Date(new Date().toDateString())) { fail(`Coupon "${code}" expired on ${fmtDate(cp.expires_at).date}.`); return; }
+  if (cp.usage_limit != null && Number(cp.used_count || 0) >= Number(cp.usage_limit)) { fail(`Coupon "${code}" usage limit reached.`); return; }
+  const subtotal = editItems.reduce((sum, x) => sum + itemPrice(x) * itemQty(x), 0);
+  if (cp.min_order != null && subtotal < Number(cp.min_order)) { fail(`Coupon "${code}" needs a minimum order of ${money(cp.min_order)} (subtotal now ${money(subtotal)}).`); return; }
+  let discount = cp.discount_type === "percent"
+    ? Math.round(subtotal * Number(cp.discount_value || 0) / 100)
+    : Number(cp.discount_value || 0);
+  if (cp.discount_type === "percent" && cp.max_discount != null) discount = Math.min(discount, Number(cp.max_discount));
+  discount = Math.min(discount, subtotal);
+  $("#eCoupon").value = cp.code;
+  $("#eDiscountType").value = "Fixed";
+  $("#eDiscount").value = discount;
+  appliedCouponObj = { id: cp.id, code: cp.code, counted: false };
+  if (msg) { msg.textContent = `Coupon "${cp.code}" applied — discount ${money(discount)}.`; msg.style.color = "var(--green-dark)"; }
+  renderEditItems();
+  toast(`Coupon "${cp.code}" applied: −${money(discount)}.`);
 };
 
 /* Select Product card */
@@ -1650,6 +1726,8 @@ function fillEditForm(o) {
   $("#eDiscount").value = o?.discount ?? 0;
   $("#eDiscountType").value = o?.discount_type || (o?.id ? (localStorage.getItem("gh-discount-type-" + o.id) || "Fixed") : "Fixed");
   $("#eCoupon").value = o?.coupon || "";
+  appliedCouponObj = null; // only a fresh Apply in this session increments used_count
+  if ($("#couponMsg")) $("#couponMsg").textContent = o?.coupon ? `Coupon "${o.coupon}" on this order. Re-apply to change discount.` : "";
   $("#eDeliveryInstruction").value = o?.delivery_instruction || "";
   $("#eStatus").value = o?.status || "pending";
   $("#eSubStatus").value = SUB_STATUSES.includes(o?.sub_status) ? o.sub_status : "";
@@ -1814,6 +1892,26 @@ $("#editSaveBtn").onclick = async () => {
   }
   saved = { ...payload, ...saved };
   localStorage.setItem("gh-discount-type-" + saved.id, $("#eDiscountType").value);
+  // Coupon usage: increment once, only for a coupon applied+validated in this session.
+  if (appliedCouponObj && !appliedCouponObj.counted && payload.coupon === appliedCouponObj.code) {
+    const { data: cpNow } = await db.from("coupons").select("used_count").eq("id", appliedCouponObj.id).single();
+    if (cpNow) await db.from("coupons").update({ used_count: Number(cpNow.used_count || 0) + 1 }).eq("id", appliedCouponObj.id);
+    appliedCouponObj.counted = true;
+  }
+  // Audit field diff (edit only)
+  let diffNote = "";
+  if (editOrderId && currentOrder) {
+    const fields = [["status", "Status", v => STATUS_LABEL[v] || v], ["total", "Total", v => money(v)],
+      ["customer_name", "Customer"], ["phone", "Phone"], ["address", "Address"], ["courier", "Courier"],
+      ["assigned_to", "Assigned"]];
+    const diffs = [];
+    for (const [key, label, fmt] of fields) {
+      const oldV = currentOrder[key] ?? null, newV = (key in payload ? payload[key] : oldV) ?? null;
+      if (String(oldV ?? "") !== String(newV ?? ""))
+        diffs.push(`${label}: ${fmt ? fmt(oldV) : (oldV || "—")} → ${fmt ? fmt(newV) : (newV || "—")}`);
+    }
+    if (diffs.length) diffNote = " · Changed: " + diffs.join("; ");
+  }
 
   await db.from("order_history").insert({
     order_id: saved.id,
@@ -1822,8 +1920,8 @@ $("#editSaveBtn").onclick = async () => {
     note: !editOrderId
       ? `Order created manually · Status: ${STATUS_LABEL[saved.status] || saved.status}${note ? " · " + note : ""}`
       : prevStatus && prevStatus !== saved.status
-        ? `Status changed: ${STATUS_LABEL[prevStatus] || prevStatus} → ${STATUS_LABEL[saved.status] || saved.status}${note ? " · " + note : ""}`
-        : "Order edited",
+        ? `Status changed: ${STATUS_LABEL[prevStatus] || prevStatus} → ${STATUS_LABEL[saved.status] || saved.status}${note ? " · " + note : ""}${diffNote}`
+        : "Order edited" + diffNote,
     changed_by: user.email,
   });
   currentOrder = saved;
@@ -1834,5 +1932,339 @@ $("#editSaveBtn").onclick = async () => {
   loadTimeline(saved.id);
   loadCounts();
 };
+
+
+/* ---------------- P3: Staff ---------------- */
+let editingStaffId = null;
+async function loadStaffView() {
+  await loadStaff();
+  const rows = staffRows;
+  $("#staffSub").textContent = rows.length ? `${rows.filter(r => r.active !== false).length} active of ${rows.length} staff` : "";
+  $("#staffRows").innerHTML = rows.length ? rows.map(st => `<tr>
+    <td><b>${esc(st.name)}</b></td><td>${esc(st.code || "—")}</td><td>${esc(st.team || "—")}</td>
+    <td style="text-transform:capitalize">${esc(st.role || "agent")}</td><td>${esc(st.phone || "—")}</td>
+    <td>${st.active === false ? '<span class="tag tag-cancelled">Inactive</span>' : '<span class="tag tag-delivered">Active</span>'}</td>
+    <td style="white-space:nowrap">${isAgent() ? "" : `<button type="button" class="btn btn-ghost" data-staff-edit="${st.id}">Edit</button>
+      <button type="button" class="btn btn-ghost" data-staff-toggle="${st.id}">${st.active === false ? "Activate" : "Deactivate"}</button>`}</td></tr>`).join("")
+    : `<tr><td colspan="7" style="color:var(--muted)">No staff yet — add your first staff member above (or the staff table migration has not run).</td></tr>`;
+  $("#staffRows").querySelectorAll("[data-staff-edit]").forEach(b => b.onclick = () => {
+    const st = staffRows.find(x => String(x.id) === b.dataset.staffEdit); if (!st) return;
+    editingStaffId = st.id;
+    $("#staffFormTitle").textContent = `Edit Staff — ${st.name}`;
+    $("#stName").value = st.name || ""; $("#stCode").value = st.code || "";
+    $("#stTeam").value = st.team || ""; $("#stRole").value = st.role || "agent";
+    $("#stPhone").value = st.phone || ""; $("#stActive").value = String(st.active !== false);
+    $("#staffCancelEdit").classList.remove("hidden");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  $("#staffRows").querySelectorAll("[data-staff-toggle]").forEach(b => b.onclick = async () => {
+    const st = staffRows.find(x => String(x.id) === b.dataset.staffToggle); if (!st) return;
+    const { error } = await db.from("staff").update({ active: st.active === false }).eq("id", st.id);
+    if (error) { toast("Staff update failed: " + error.message, true); return; }
+    toast(`${st.name} ${st.active === false ? "activated" : "deactivated"}.`);
+    loadStaffView();
+  });
+}
+function resetStaffForm() {
+  editingStaffId = null;
+  $("#staffFormTitle").textContent = "Add Staff";
+  ["stName","stCode","stTeam","stPhone"].forEach(id => $("#" + id).value = "");
+  $("#stRole").value = "agent"; $("#stActive").value = "true";
+  $("#staffCancelEdit").classList.add("hidden");
+}
+$("#staffCancelEdit").onclick = resetStaffForm;
+$("#staffReloadBtn").onclick = loadStaffView;
+$("#staffSaveBtn").onclick = async () => {
+  if (isAgent()) { toast("Agents cannot edit staff.", true); return; }
+  const payload = {
+    name: $("#stName").value.trim(), code: $("#stCode").value.trim() || null,
+    team: $("#stTeam").value.trim() || null, role: $("#stRole").value,
+    phone: $("#stPhone").value.trim() || null, active: $("#stActive").value === "true",
+  };
+  if (!payload.name) { toast("Staff name is required.", true); return; }
+  const { error } = editingStaffId
+    ? await db.from("staff").update(payload).eq("id", editingStaffId)
+    : await db.from("staff").insert(payload);
+  if (error) { toast("Staff save failed: " + error.message, true); return; }
+  toast(`Staff ${payload.name} saved.`);
+  resetStaffForm();
+  loadStaffView();
+};
+
+/* ---------------- P3: Agent performance report ---------------- */
+let lastReport = [];
+function reportRange() {
+  const v = $("#repRange").value;
+  const now = new Date();
+  const start = new Date(now); start.setHours(0, 0, 0, 0);
+  if (v === "today") return { from: start, to: null };
+  if (v === "7d") { start.setDate(start.getDate() - 6); return { from: start, to: null }; }
+  if (v === "30d") { start.setDate(start.getDate() - 29); return { from: start, to: null }; }
+  const f = $("#repFrom").value, t = $("#repTo").value;
+  return { from: f ? new Date(f + "T00:00:00") : null, to: t ? new Date(t + "T23:59:59") : null };
+}
+async function loadReport() {
+  const btn = $("#repLoadBtn"); btn.disabled = true; btn.textContent = "Generating…";
+  try {
+    const { from, to } = reportRange();
+    let q = db.from("orders").select(erpColsOk ? ERP_COLS : BASE_COLS)
+      .order("created_at", { ascending: false }).limit(5000);
+    if (from) q = q.gte("created_at", from.toISOString());
+    if (to) q = q.lte("created_at", to.toISOString());
+    const { data, error } = await q;
+    if (error) throw error;
+    const rows = (data || []).filter(o => !o.deleted_at);
+    let fq = db.from("order_followups").select("created_by,created_at").limit(5000);
+    if (from) fq = fq.gte("created_at", from.toISOString());
+    if (to) fq = fq.lte("created_at", to.toISOString());
+    const { data: fus } = await fq;
+    const followups = fus || [];
+
+    const byStaff = new Map();
+    const ensure = name => {
+      if (!byStaff.has(name)) byStaff.set(name, { staff: name, assigned: 0, ordered: 0, alreadyOrdered: 0,
+        cancelled: 0, delivered: 0, sales: 0, followups: 0 });
+      return byStaff.get(name);
+    };
+    staffRows.filter(st => st.active !== false).forEach(st => ensure(staffLabel(st)));
+    for (const o of rows) {
+      const r = ensure((o.assigned_to || "").trim() || "Unassigned");
+      r.assigned++;
+      const already = o.sub_status === "Already Ordered";
+      if (already) r.alreadyOrdered++;
+      else if (o.status === "confirmed") r.ordered++; // Ordered = Confirmed, kept separate from Already Ordered
+      if (o.status === "cancelled") r.cancelled++;
+      if (o.status === "delivered") r.delivered++;
+      if (!["cancelled", "returned", "refunded"].includes(o.status)) r.sales += Number(o.total || 0);
+    }
+    for (const f of followups) {
+      const by = String(f.created_by || "").toLowerCase();
+      const match = staffRows.find(st => by && (by.includes(st.name.toLowerCase()) || (st.code && by.includes(st.code.toLowerCase()))));
+      ensure(match ? staffLabel(match) : (f.created_by || "Unknown")).followups++;
+    }
+    lastReport = [...byStaff.values()].sort((a, b) => b.assigned - a.assigned || b.followups - a.followups);
+    $("#repRows").innerHTML = lastReport.length ? lastReport.map(r => `<tr>
+      <td><b>${esc(r.staff)}</b></td><td>${r.assigned}</td><td>${r.ordered}</td><td>${r.alreadyOrdered}</td>
+      <td>${r.cancelled}</td><td>${r.delivered}</td><td><b>${money(r.sales)}</b></td><td>${r.followups}</td></tr>`).join("")
+      : `<tr><td colspan="8" style="color:var(--muted)">No orders in this range.</td></tr>`;
+  } catch (e) { toast("Report failed: " + e.message, true); }
+  btn.disabled = false; btn.textContent = "Generate Report";
+}
+$("#repLoadBtn").onclick = loadReport;
+$("#repExportBtn").onclick = () => {
+  if (!lastReport.length) { toast("Generate the report first.", true); return; }
+  const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [["Staff","Assigned","Ordered (Confirmed)","Already Ordered","Cancelled","Delivered","Sales Value","Follow-ups Done"].map(cell).join(",")];
+  for (const r of lastReport) lines.push([r.staff, r.assigned, r.ordered, r.alreadyOrdered, r.cancelled, r.delivered, r.sales, r.followups].map(cell).join(","));
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `gadgethobe-agent-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click(); URL.revokeObjectURL(a.href);
+  toast("Agent report exported.");
+};
+
+/* ---------------- P3: Coupons ---------------- */
+let couponRows = [], editingCouponId = null;
+async function loadCoupons() {
+  const { data, error } = await db.from("coupons").select("*").order("code");
+  if (error) {
+    $("#couponRows").innerHTML = `<tr><td colspan="8" style="color:var(--muted)">Coupons not available: ${esc(error.message)}</td></tr>`;
+    return;
+  }
+  couponRows = data || [];
+  $("#couponSub").textContent = `${couponRows.filter(c => c.active !== false).length} active of ${couponRows.length} coupons`;
+  $("#couponRows").innerHTML = couponRows.length ? couponRows.map(cp => `<tr>
+    <td><b>${esc(cp.code)}</b></td>
+    <td>${cp.discount_type === "percent" ? esc(cp.discount_value) + "%" : money(cp.discount_value)}</td>
+    <td>${cp.min_order != null ? money(cp.min_order) : "—"}</td>
+    <td>${cp.max_discount != null ? money(cp.max_discount) : "—"}</td>
+    <td>${Number(cp.used_count || 0)} / ${cp.usage_limit != null ? esc(cp.usage_limit) : "∞"}</td>
+    <td>${cp.expires_at ? esc(fmtDate(cp.expires_at).date) : "—"}</td>
+    <td>${cp.active === false ? '<span class="tag tag-cancelled">Inactive</span>' : '<span class="tag tag-delivered">Active</span>'}</td>
+    <td style="white-space:nowrap">${isAgent() ? "" : `<button type="button" class="btn btn-ghost" data-coupon-edit="${cp.id}">Edit</button>
+      <button type="button" class="btn btn-ghost" data-coupon-del="${cp.id}">Delete</button>`}</td></tr>`).join("")
+    : `<tr><td colspan="8" style="color:var(--muted)">No coupons yet — add one above.</td></tr>`;
+  $("#couponRows").querySelectorAll("[data-coupon-edit]").forEach(b => b.onclick = () => {
+    const cp = couponRows.find(x => String(x.id) === b.dataset.couponEdit); if (!cp) return;
+    editingCouponId = cp.id;
+    $("#couponFormTitle").textContent = `Edit Coupon — ${cp.code}`;
+    $("#cpCode").value = cp.code; $("#cpType").value = cp.discount_type || "percent";
+    $("#cpValue").value = cp.discount_value ?? ""; $("#cpMin").value = cp.min_order ?? "";
+    $("#cpMax").value = cp.max_discount ?? ""; $("#cpLimit").value = cp.usage_limit ?? "";
+    $("#cpExpiry").value = (cp.expires_at || "").slice(0, 10);
+    $("#cpActive").value = String(cp.active !== false);
+    $("#couponCancelEdit").classList.remove("hidden");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  $("#couponRows").querySelectorAll("[data-coupon-del]").forEach(b => b.onclick = async () => {
+    const cp = couponRows.find(x => String(x.id) === b.dataset.couponDel); if (!cp) return;
+    if (!await confirmDialog(`Delete coupon "${cp.code}"?`)) return;
+    const { error: dErr } = await db.from("coupons").delete().eq("id", cp.id);
+    if (dErr) { toast("Coupon delete failed: " + dErr.message, true); return; }
+    toast(`Coupon ${cp.code} deleted.`);
+    loadCoupons();
+  });
+}
+function resetCouponForm() {
+  editingCouponId = null;
+  $("#couponFormTitle").textContent = "Add Coupon";
+  ["cpCode","cpValue","cpMin","cpMax","cpLimit","cpExpiry"].forEach(id => $("#" + id).value = "");
+  $("#cpType").value = "percent"; $("#cpActive").value = "true";
+  $("#couponCancelEdit").classList.add("hidden");
+}
+$("#couponCancelEdit").onclick = resetCouponForm;
+$("#couponReloadBtn").onclick = loadCoupons;
+$("#couponSaveBtn").onclick = async () => {
+  if (isAgent()) { toast("Agents cannot edit coupons.", true); return; }
+  const numOrNull = id => $("#" + id).value === "" ? null : Number($("#" + id).value);
+  const payload = {
+    code: $("#cpCode").value.trim().toUpperCase(),
+    discount_type: $("#cpType").value,
+    discount_value: Number($("#cpValue").value) || 0,
+    min_order: numOrNull("cpMin"), max_discount: numOrNull("cpMax"),
+    usage_limit: numOrNull("cpLimit"),
+    expires_at: $("#cpExpiry").value || null,
+    active: $("#cpActive").value === "true",
+  };
+  if (!payload.code || !payload.discount_value) { toast("Coupon code and discount value are required.", true); return; }
+  const { error } = editingCouponId
+    ? await db.from("coupons").update(payload).eq("id", editingCouponId)
+    : await db.from("coupons").insert(payload);
+  if (error) { toast("Coupon save failed: " + error.message, true); return; }
+  toast(`Coupon ${payload.code} saved.`);
+  resetCouponForm();
+  loadCoupons();
+};
+
+/* ---------------- P3: Notice Board ---------------- */
+const dismissedNotices = () => { try { return JSON.parse(localStorage.getItem("gh-dismissed-notices") || "[]"); } catch (_) { return []; } };
+async function loadNotices() {
+  const { data, error } = await db.from("notices").select("*")
+    .order("created_at", { ascending: false }).limit(50);
+  notices = error ? [] : (data || []);
+  renderNoticePanel();
+  renderNoticeList();
+}
+function renderNoticePanel() {
+  const dismissed = dismissedNotices().map(String);
+  const show = notices.filter(n => !dismissed.includes(String(n.id))).slice(0, 3);
+  $("#noticePanel").classList.toggle("hidden", !show.length);
+  $("#noticePanelBody").innerHTML = show.map(n => `<div class="notice-item">
+    <div style="flex:1"><b>${esc(n.title)}</b>
+      ${n.body ? `<div style="color:var(--muted);white-space:pre-wrap">${esc(n.body)}</div>` : ""}
+      <small style="color:var(--muted)">${esc(n.created_by || "")} · ${esc(fmtDate(n.created_at).full)}</small></div>
+    <button type="button" class="btn btn-ghost" data-notice-dismiss="${n.id}">Dismiss</button></div>`).join("");
+  $("#noticePanelBody").querySelectorAll("[data-notice-dismiss]").forEach(b => b.onclick = () => {
+    const list = dismissedNotices(); list.push(b.dataset.noticeDismiss);
+    localStorage.setItem("gh-dismissed-notices", JSON.stringify(list));
+    renderNoticePanel();
+  });
+}
+function renderNoticeList() {
+  $("#noticeList").innerHTML = notices.length ? notices.map(n => `<div class="notice-item">
+    <div style="flex:1"><b>${esc(n.title)}</b>
+      ${n.body ? `<div style="color:var(--muted);white-space:pre-wrap">${esc(n.body)}</div>` : ""}
+      <small style="color:var(--muted)">${esc(n.created_by || "")} · ${esc(fmtDate(n.created_at).full)}</small></div>
+    ${isAgent() ? "" : `<button type="button" class="btn btn-ghost" data-notice-del="${n.id}">Delete</button>`}</div>`).join("")
+    : `<p style="color:var(--muted);margin:0">No notices yet.</p>`;
+  $("#noticeList").querySelectorAll("[data-notice-del]").forEach(b => b.onclick = async () => {
+    if (!await confirmDialog("Delete this notice?")) return;
+    const { error } = await db.from("notices").delete().eq("id", b.dataset.noticeDel);
+    if (error) { toast("Notice delete failed: " + error.message, true); return; }
+    toast("Notice deleted.");
+    loadNotices();
+  });
+}
+$("#noticeSaveBtn").onclick = async () => {
+  if (isAgent()) { toast("Agents cannot publish notices.", true); return; }
+  const title = $("#ntTitle").value.trim(), body = $("#ntBody").value.trim();
+  if (!title) { toast("Notice title is required.", true); return; }
+  const { error } = await db.from("notices").insert({ title, body: body || null, created_by: user.email });
+  if (error) { toast("Notice save failed: " + error.message, true); return; }
+  $("#ntTitle").value = ""; $("#ntBody").value = "";
+  toast("Notice published.");
+  loadNotices();
+};
+
+/* ---------------- P3: Pending Product List ---------------- */
+async function loadPendingProducts() {
+  $("#pendingRows").innerHTML = `<tr><td colspan="6" style="color:var(--muted)">Loading…</td></tr>`;
+  const { data, error } = await db.from("orders").select(erpColsOk ? ERP_COLS : BASE_COLS)
+    .in("status", ["pending", "confirmed"]).order("created_at", { ascending: false }).limit(1000);
+  if (error) { $("#pendingRows").innerHTML = `<tr><td colspan="6" style="color:var(--muted)">${esc(error.message)}</td></tr>`; return; }
+  const groups = new Map();
+  for (const o of (data || []).filter(o => !o.deleted_at)) {
+    for (const x of itemsOf(o)) {
+      const source = x.source || x.product_source || "";
+      const location = x.product_status || x.location || "";
+      if (source === "In stock" && location) continue; // confirmed available
+      const key = [itemName(x), x.code || x.product_code || "", source, location].join("|");
+      if (!groups.has(key)) groups.set(key, { name: itemName(x), code: x.code || x.product_code || "",
+        source, location, qty: 0, orders: [] });
+      const g = groups.get(key);
+      g.qty += itemQty(x);
+      if (!g.orders.some(oo => oo.id === o.id)) g.orders.push(o);
+    }
+  }
+  const rows = [...groups.values()].sort((a, b) => b.qty - a.qty);
+  $("#pendingRows").innerHTML = rows.length ? rows.map(g => `<tr>
+    <td><b>${esc(g.name)}</b></td><td>${esc(g.code || "—")}</td>
+    <td>${esc(g.source || "—")}</td><td>${esc(g.location || "—")}</td><td><b>${g.qty}</b></td>
+    <td>${g.orders.map(o => `<a href="#" data-pending-order="${o.id}">${esc(o.order_number)}</a>`).join(", ")}</td></tr>`).join("")
+    : `<tr><td colspan="6" style="color:var(--muted)">Nothing pending — all items in open orders are confirmed in stock.</td></tr>`;
+  $("#pendingRows").querySelectorAll("[data-pending-order]").forEach(a =>
+    a.addEventListener("click", e => { e.preventDefault(); openDetail(a.dataset.pendingOrder); }));
+}
+$("#pendingReloadBtn").onclick = loadPendingProducts;
+
+/* ---------------- P3: New-order alert ---------------- */
+let knownOrderCount = null, newOrderBadgeCount = 0, newOrderTimer = null;
+const soundOn = () => localStorage.getItem("gh-new-order-sound") !== "off";
+function renderSoundToggle() { $("#soundToggle").textContent = soundOn() ? "🔊" : "🔇"; }
+$("#soundToggle").onclick = () => {
+  localStorage.setItem("gh-new-order-sound", soundOn() ? "off" : "on");
+  renderSoundToggle();
+  toast(`New-order sound ${soundOn() ? "on" : "off"}.`);
+};
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.frequency.value = 880; gain.gain.value = 0.08;
+    osc.start(); osc.stop(ctx.currentTime + 0.25);
+  } catch (_) { /* audio not available */ }
+}
+function clearNewOrderAlert() {
+  newOrderBadgeCount = 0;
+  $("#newOrderBadge").classList.add("hidden");
+  document.title = "Gadgethobe ERP — Order Management";
+}
+async function pollNewOrders() {
+  let q = db.from("orders").select("id", { count: "exact", head: true });
+  if (erpColsOk) q = q.is("deleted_at", null);
+  const { count, error } = await q;
+  if (error || count == null) return;
+  if (knownOrderCount == null) { knownOrderCount = count; return; }
+  if (count > knownOrderCount) {
+    const diff = count - knownOrderCount;
+    knownOrderCount = count;
+    newOrderBadgeCount += diff;
+    const badge = $("#newOrderBadge");
+    badge.textContent = newOrderBadgeCount;
+    badge.classList.remove("hidden");
+    document.title = `(${newOrderBadgeCount}) Gadgethobe ERP — Order Management`;
+    toast(`🛎️ ${diff} new order(s) arrived!`);
+    if (soundOn()) beep();
+    loadCounts();
+  } else knownOrderCount = count;
+}
+function startNewOrderPoll() {
+  renderSoundToggle();
+  if (newOrderTimer) return;
+  pollNewOrders();
+  newOrderTimer = setInterval(pollNewOrders, 60000);
+}
 
 roleCheck();
