@@ -272,7 +272,7 @@ async function renderMfa() {
       const { error: unError } = await db.auth.mfa.unenroll({ factorId: verified.id });
       if (unError) { m.textContent = unError.message; m.className = "form-msg error"; return; }
       toast("2FA turned off.");
-      renderMfa();
+      renderMfa(); loadSettingsSecurity();
     });
     return;
   }
@@ -308,16 +308,26 @@ async function renderMfa() {
       if (vError) { m.textContent = "That code did not work. Make sure the app shows the Gadgethobe entry and enter the current 6-digit code."; m.className = "form-msg error"; return; }
       enrollFactorId = null;
       toast("2FA is ON. Next sign-in will ask for a code.");
-      renderMfa();
+      renderMfa(); loadSettingsSecurity();
     });
   };
 }
-$("#mfaNav").onclick = e => {
-  e.preventDefault();
-  $("#sidebar").classList.remove("open"); $("#scrim").classList.remove("show");
+$("#settingsMfa").onclick = () => {
   $("#mfaBack").classList.add("show");
   renderMfa();
 };
+async function loadSettingsSecurity() {
+  $("#settingsEmail").textContent = user?.email || "—";
+  const st = $("#settingsMfaStatus");
+  st.textContent = "Checking…";
+  try {
+    const { data: factors, error } = await db.auth.mfa.listFactors();
+    if (error) { st.textContent = "Could not check"; return; }
+    const on = (factors?.totp || []).some(f => f.status === "verified");
+    st.textContent = on ? "ON" : "OFF";
+    st.style.color = on ? "var(--green-dark)" : "var(--red)";
+  } catch (_) { st.textContent = "Could not check"; }
+}
 $("#mfaClose").onclick = () => $("#mfaBack").classList.remove("show");
 $("#mfaBack").addEventListener("click", e => { if (e.target === e.currentTarget) $("#mfaBack").classList.remove("show"); });
 
@@ -327,9 +337,7 @@ function closeChangePass() {
   $("#changePassForm").reset();
   const m = $("#changePassMsg"); m.textContent = ""; m.className = "form-msg";
 }
-$("#changePassNav").onclick = e => {
-  e.preventDefault();
-  $("#sidebar").classList.remove("open"); $("#scrim").classList.remove("show");
+$("#settingsChangePass").onclick = () => {
   $("#changePassBack").classList.add("show");
   $("#cpCurrent").focus();
 };
@@ -1027,6 +1035,7 @@ function showView(name) {
   $("#detailView").classList.toggle("hidden", name !== "detail");
   $("#editView").classList.toggle("hidden", name !== "edit");
   $("#dashboardView").classList.toggle("hidden", name !== "dashboard");
+  $("#settingsView").classList.toggle("hidden", name !== "settings");
   $("#staffView").classList.toggle("hidden", name !== "staff");
   $("#couponsView").classList.toggle("hidden", name !== "coupons");
   $("#noticesView").classList.toggle("hidden", name !== "notices");
@@ -1277,6 +1286,7 @@ document.querySelectorAll("[data-nav]").forEach(a =>
     const nav = a.dataset.nav;
     if (nav === "add") { openEdit(null); return; }
     if (nav === "dashboard") { showView("dashboard"); loadDashboard(); return; }
+    if (nav === "settings") { showView("settings"); loadSettingsSecurity(); return; }
     if (nav === "staff") { showView("staff"); loadStaffView(); return; }
     if (nav === "coupons") { showView("coupons"); loadCoupons(); return; }
     if (nav === "notices") { showView("notices"); loadNotices(); return; }
