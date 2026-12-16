@@ -838,6 +838,8 @@ function showView(name) {
   $("#purchasesView").classList.toggle("hidden", name !== "purchases");
   $("#warrantyView").classList.toggle("hidden", name !== "warranty");
   $("#accountsView").classList.toggle("hidden", name !== "accounts");
+  $("#targetsView").classList.toggle("hidden", name !== "targets");
+  $("#callLogView").classList.toggle("hidden", name !== "calllog");
   $("#abandonedView").classList.toggle("hidden", name !== "abandoned");
   $("#reviewsView").classList.toggle("hidden", name !== "reviews");
   sidebar.classList.remove("open"); scrim.classList.remove("show");
@@ -1088,6 +1090,9 @@ document.querySelectorAll("[data-nav]").forEach(a =>
     if (nav === "purchases") { showView("purchases"); loadPurchases(); return; }
     if (nav === "warranty") { showView("warranty"); loadWarranty(); return; }
     if (nav === "accounts") { if (isAgent()) { toast("Accounts is for supervisor / admin only.", true); return; } showView("accounts"); loadAccounts(); return; }
+    if (nav === "targets") { showView("targets"); loadTargets(); return; }
+    if (nav === "calllog") { showView("calllog"); loadCallLog(); return; }
+    if (nav === "backup") { exportBackup(); return; }
     if (nav === "list") clearNewOrderAlert();
     extraFilter = nav === "pre" ? "pre" : nav === "failed" ? "failed" : nav === "followup" ? "followup" : nav === "computer" ? "computer" : null;
     const radioVal = nav === "failed" ? "cancelled" : "all";
@@ -2499,11 +2504,21 @@ async function loadReport() {
     if (to) fq = fq.lte("created_at", to.toISOString());
     const { data: fus } = await fq;
     const followups = fus || [];
+    // Call log totals for the same period (graceful if table not created yet).
+    let callLogs = [];
+    try {
+      const dstr = d => d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}` : null;
+      let cq = db.from("call_logs").select("staff_name,log_date,total_calls,connected").limit(5000);
+      if (from) cq = cq.gte("log_date", dstr(from));
+      if (to) cq = cq.lte("log_date", dstr(to));
+      const { data: cls, error: clErr } = await cq;
+      if (!clErr) callLogs = cls || [];
+    } catch { callLogs = []; }
 
     const byStaff = new Map();
     const ensure = name => {
       if (!byStaff.has(name)) byStaff.set(name, { staff: name, assigned: 0, ordered: 0, alreadyOrdered: 0,
-        cancelled: 0, delivered: 0, sales: 0, followups: 0 });
+        cancelled: 0, delivered: 0, sales: 0, followups: 0, calls: 0, connected: 0 });
       return byStaff.get(name);
     };
     staffRows.filter(st => st.active !== false).forEach(st => ensure(staffLabel(st)));
@@ -2522,11 +2537,16 @@ async function loadReport() {
       const match = staffRows.find(st => by && (by.includes(st.name.toLowerCase()) || (st.code && by.includes(st.code.toLowerCase()))));
       ensure(match ? staffLabel(match) : (f.created_by || "Unknown")).followups++;
     }
+    for (const c of callLogs) {
+      const r = ensure((c.staff_name || "").trim() || "Unknown");
+      r.calls += Number(c.total_calls || 0);
+      r.connected += Number(c.connected || 0);
+    }
     lastReport = [...byStaff.values()].sort((a, b) => b.assigned - a.assigned || b.followups - a.followups);
     $("#repRows").innerHTML = lastReport.length ? lastReport.map(r => `<tr>
       <td><b>${esc(r.staff)}</b></td><td>${r.assigned}</td><td>${r.ordered}</td><td>${r.alreadyOrdered}</td>
-      <td>${r.cancelled}</td><td>${r.delivered}</td><td><b>${money(r.sales)}</b></td><td>${r.followups}</td></tr>`).join("")
-      : `<tr><td colspan="8" style="color:var(--muted)">No orders in this range.</td></tr>`;
+      <td>${r.cancelled}</td><td>${r.delivered}</td><td><b>${money(r.sales)}</b></td><td>${r.followups}</td><td>${r.calls}</td><td>${r.connected}</td></tr>`).join("")
+      : `<tr><td colspan="10" style="color:var(--muted)">No orders in this range.</td></tr>`;
   } catch (e) { toast("Report failed: " + e.message, true); }
   btn.disabled = false; btn.textContent = "Generate Report";
 }
@@ -2534,8 +2554,8 @@ $("#repLoadBtn").onclick = loadReport;
 $("#repExportBtn").onclick = () => {
   if (!lastReport.length) { toast("Generate the report first.", true); return; }
   const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const lines = [["Staff","Assigned","Ordered (Confirmed)","Already Ordered","Cancelled","Delivered","Sales Value","Follow-ups Done"].map(cell).join(",")];
-  for (const r of lastReport) lines.push([r.staff, r.assigned, r.ordered, r.alreadyOrdered, r.cancelled, r.delivered, r.sales, r.followups].map(cell).join(","));
+  const lines = [["Staff","Assigned","Ordered (Confirmed)","Already Ordered","Cancelled","Delivered","Sales Value","Follow-ups Done","Calls","Connected"].map(cell).join(",")];
+  for (const r of lastReport) lines.push([r.staff, r.assigned, r.ordered, r.alreadyOrdered, r.cancelled, r.delivered, r.sales, r.followups, r.calls || 0, r.connected || 0].map(cell).join(","));
   const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -3427,3 +3447,370 @@ async function loadReviews() {
   tbody.querySelectorAll("[data-review-delete]").forEach(b => b.onclick = () => { if (confirm("Delete this review?")) act(b.dataset.reviewDelete, null, "Review deleted."); });
 }
 $("#reviewsReloadBtn") && ($("#reviewsReloadBtn").onclick = loadReviews);
+
+/* ---------------- Phase 5: Agent targets, call log, backup, serial quick search ----------------
+   Team targets and call tracking only (per owner instruction).
+   Tables: agent_targets(staff_name, month, target_orders, target_sales)
+           call_logs(staff_name, log_date, total_calls, connected, ordered, already_ordered, note)
+   "Ordered" (Confirmed) and "Already Ordered" are always kept separate. */
+const p5DateStr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const p5CsvCell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+function p5Download(name, text, type = "text/csv;charset=utf-8") {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 500);
+}
+function p5Banner(id, msg) {
+  const b = $(id); if (!b) return;
+  b.textContent = msg || "";
+  b.classList.toggle("show", !!msg);
+}
+const p5Progress = (done, target) => {
+  const t = Number(target || 0);
+  if (!t) return `<span style="color:var(--muted)">No target set</span>`;
+  const pct = Math.round((Number(done || 0) / t) * 100);
+  const width = Math.min(100, Math.max(0, pct));
+  return `<span class="pct">${pct}%</span><div class="progress${pct > 100 ? " over" : ""}"><i style="width:${width}%"></i></div>`;
+};
+
+/* ----- Agent targets ----- */
+let lastTargets = [];
+async function loadTargets() {
+  const monthEl = $("#tgtMonth");
+  if (!monthEl.value) monthEl.value = p5DateStr(new Date()).slice(0, 7);
+  const month = monthEl.value; // YYYY-MM
+  $("#tgtRows").innerHTML = `<tr><td colspan="8" style="color:var(--muted)">Loading…</td></tr>`;
+  p5Banner("#tgtBanner", "");
+  await loadStaff();
+  const [y, m] = month.split("-").map(Number);
+  const from = new Date(y, m - 1, 1), to = new Date(y, m, 1);
+  const [tRes, oRes] = await Promise.all([
+    db.from("agent_targets").select("*").eq("month", month),
+    db.from("orders").select(erpColsOk ? ERP_COLS : BASE_COLS)
+      .gte("created_at", from.toISOString()).lt("created_at", to.toISOString())
+      .order("created_at", { ascending: false }).limit(5000),
+  ]);
+  if (tRes.error) p5Banner("#tgtBanner", "Targets table is not available yet (" + tRes.error.message + "). Run the ERP SQL migration (agent_targets) in Supabase — achievement below still shows.");
+  const targets = tRes.data || [];
+  const ordersInMonth = (oRes.data || []).filter(o => !o.deleted_at);
+  const byStaff = new Map();
+  const ensure = name => {
+    if (!byStaff.has(name)) byStaff.set(name, { staff: name, targetId: null, targetOrders: 0, targetSales: 0,
+      ordered: 0, alreadyOrdered: 0, delivered: 0, sales: 0 });
+    return byStaff.get(name);
+  };
+  staffRows.filter(st => st.active !== false).forEach(st => ensure(staffLabel(st)));
+  for (const t of targets) {
+    const r = ensure((t.staff_name || "").trim() || "Unknown");
+    r.targetId = t.id ?? null;
+    r.targetOrders = Number(t.target_orders || 0);
+    r.targetSales = Number(t.target_sales || 0);
+  }
+  for (const o of ordersInMonth) {
+    const name = (o.assigned_to || "").trim();
+    if (!name) continue;
+    const r = ensure(name);
+    if (o.sub_status === "Already Ordered") r.alreadyOrdered++;
+    else if (o.status === "confirmed") r.ordered++; // Ordered = Confirmed only
+    if (o.status === "delivered") r.delivered++;
+    if (!["cancelled", "returned", "refunded"].includes(o.status)) r.sales += Number(o.total || 0);
+  }
+  lastTargets = [...byStaff.values()].sort((a, b) => a.staff.localeCompare(b.staff));
+  const monthLabel = from.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  $("#tgtSub").textContent = `${monthLabel} · ${lastTargets.length} staff · ${ordersInMonth.length} orders assigned in month`;
+  const dis = isAgent() ? "disabled" : "";
+  $("#tgtRows").innerHTML = lastTargets.length ? lastTargets.map((r, i) => `<tr>
+    <td><b>${esc(r.staff)}</b>${r.alreadyOrdered ? `<span class="small" style="display:block">Already Ordered: ${r.alreadyOrdered} (separate)</span>` : ""}</td>
+    <td><input class="mini-input" type="number" min="0" data-tgt-orders="${i}" value="${r.targetOrders || ""}" placeholder="0" ${dis} aria-label="Target orders for ${esc(r.staff)}"></td>
+    <td><b>${r.ordered}</b></td>
+    <td>${p5Progress(r.ordered, r.targetOrders)}</td>
+    <td><input class="mini-input" type="number" min="0" data-tgt-sales="${i}" value="${r.targetSales || ""}" placeholder="0" ${dis} aria-label="Target sales for ${esc(r.staff)}"></td>
+    <td><b>${money(r.sales)}</b></td>
+    <td>${p5Progress(r.sales, r.targetSales)}</td>
+    <td>${r.delivered}</td></tr>`).join("")
+    : `<tr><td colspan="8" style="color:var(--muted)">No active staff yet — add staff in Sales Staff List first.</td></tr>`;
+  // Live progress preview while typing target values.
+  $("#tgtRows").querySelectorAll("[data-tgt-orders],[data-tgt-sales]").forEach(inp =>
+    inp.addEventListener("input", () => {
+      const i = Number(inp.dataset.tgtOrders ?? inp.dataset.tgtSales);
+      const r = lastTargets[i]; if (!r) return;
+      if (inp.dataset.tgtOrders !== undefined) r.targetOrders = Number(inp.value) || 0;
+      else r.targetSales = Number(inp.value) || 0;
+      const tr = inp.closest("tr");
+      tr.children[3].innerHTML = p5Progress(r.ordered, r.targetOrders);
+      tr.children[6].innerHTML = p5Progress(r.sales, r.targetSales);
+    }));
+}
+$("#tgtReloadBtn") && ($("#tgtReloadBtn").onclick = loadTargets);
+$("#tgtMonth") && ($("#tgtMonth").onchange = loadTargets);
+$("#tgtSaveBtn") && ($("#tgtSaveBtn").onclick = async () => {
+  if (isAgent()) { toast("Only supervisor / admin can edit targets.", true); return; }
+  const month = $("#tgtMonth").value;
+  if (!month) { toast("Choose a month first.", true); return; }
+  const btn = $("#tgtSaveBtn"); btn.disabled = true; btn.textContent = "Saving…";
+  let saved = 0, failed = 0, firstErr = "";
+  for (const r of lastTargets) {
+    const payload = { staff_name: r.staff, month, target_orders: Number(r.targetOrders || 0), target_sales: Number(r.targetSales || 0) };
+    const { error } = r.targetId != null
+      ? await db.from("agent_targets").update(payload).eq("id", r.targetId)
+      : await db.from("agent_targets").insert(payload);
+    if (error) { failed++; firstErr = firstErr || error.message; } else saved++;
+  }
+  btn.disabled = false; btn.textContent = "Save Targets";
+  if (failed) toast(`Saved ${saved}, failed ${failed}: ${firstErr}`, true);
+  else toast(`Targets saved for ${month}.`);
+  loadTargets();
+});
+$("#tgtExportBtn") && ($("#tgtExportBtn").onclick = () => {
+  if (!lastTargets.length) { toast("Load targets first.", true); return; }
+  const month = $("#tgtMonth").value;
+  const lines = [["Staff", "Month", "Target Orders", "Ordered (Confirmed)", "Already Ordered", "Orders %", "Target Sales", "Sales", "Sales %", "Delivered"].map(p5CsvCell).join(",")];
+  for (const r of lastTargets) lines.push([r.staff, month, r.targetOrders, r.ordered, r.alreadyOrdered,
+    r.targetOrders ? Math.round(r.ordered / r.targetOrders * 100) + "%" : "",
+    r.targetSales, r.sales, r.targetSales ? Math.round(r.sales / r.targetSales * 100) + "%" : "", r.delivered].map(p5CsvCell).join(","));
+  p5Download(`gadgethobe-agent-targets-${month}.csv`, "\ufeff" + lines.join("\r\n"));
+  toast("Targets exported.");
+});
+
+/* ----- Call log ----- */
+let lastCallLogs = [];
+let clImportRows = [];
+function fillCallStaffSelects() {
+  const names = [...new Set([
+    ...staffRows.filter(st => st.active !== false).map(staffLabel),
+    ...staffNames,
+  ])].sort();
+  const staffSel = $("#clStaff"), filterSel = $("#clStaffFilter");
+  if (staffSel) {
+    const cur = staffSel.value;
+    staffSel.innerHTML = '<option value="">Select staff</option>' +
+      names.map(n => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
+  }
+  if (filterSel) {
+    const cur = filterSel.value;
+    filterSel.innerHTML = '<option value="">All staff</option>' +
+      names.map(n => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
+  }
+}
+async function loadCallLog() {
+  p5Banner("#clBanner", "");
+  if (!$("#clDate").value) $("#clDate").value = p5DateStr(new Date());
+  if (!$("#clFrom").value || !$("#clTo").value) {
+    const now = new Date(), from = new Date(now); from.setDate(from.getDate() - 29);
+    $("#clFrom").value = p5DateStr(from); $("#clTo").value = p5DateStr(now);
+  }
+  await loadStaff();
+  fillCallStaffSelects();
+  let q = db.from("call_logs").select("*").order("log_date", { ascending: false }).limit(2000);
+  if ($("#clFrom").value) q = q.gte("log_date", $("#clFrom").value);
+  if ($("#clTo").value) q = q.lte("log_date", $("#clTo").value);
+  if ($("#clStaffFilter").value) q = q.eq("staff_name", $("#clStaffFilter").value);
+  const { data, error } = await q;
+  if (error) {
+    p5Banner("#clBanner", "Call log table is not available yet (" + error.message + "). Run the ERP SQL migration (call_logs) in Supabase.");
+    lastCallLogs = [];
+  } else lastCallLogs = data || [];
+  renderCallLog();
+}
+function renderCallLog() {
+  const rows = lastCallLogs;
+  const totals = rows.reduce((a, r) => ({
+    calls: a.calls + Number(r.total_calls || 0), connected: a.connected + Number(r.connected || 0),
+    ordered: a.ordered + Number(r.ordered || 0), already: a.already + Number(r.already_ordered || 0),
+  }), { calls: 0, connected: 0, ordered: 0, already: 0 });
+  $("#clSub").textContent = `${rows.length} log entries · benchmark 90–100 calls/day`;
+  $("#clTotals").textContent = rows.length
+    ? `Totals in filter: ${totals.calls} calls · ${totals.connected} connected · ${totals.ordered} Ordered (Confirmed) · ${totals.already} Already Ordered (separate) · conversion ${totals.connected ? Math.round(totals.ordered / totals.connected * 100) : 0}% of connected.`
+    : "No call logs in this filter yet.";
+  // Per-agent summary
+  const byStaff = new Map();
+  for (const r of rows) {
+    const name = (r.staff_name || "").trim() || "Unknown";
+    if (!byStaff.has(name)) byStaff.set(name, { staff: name, days: new Set(), calls: 0, connected: 0, ordered: 0, already: 0 });
+    const s = byStaff.get(name);
+    s.days.add(String(r.log_date || "").slice(0, 10));
+    s.calls += Number(r.total_calls || 0); s.connected += Number(r.connected || 0);
+    s.ordered += Number(r.ordered || 0); s.already += Number(r.already_ordered || 0);
+  }
+  const summary = [...byStaff.values()].sort((a, b) => b.calls - a.calls);
+  $("#clSummaryRows").innerHTML = summary.length ? summary.map(s => {
+    const days = Math.max(1, s.days.size);
+    const avg = Math.round(s.calls / days);
+    const bench = avg >= 100 ? '<span class="tag tag-delivered">Above 100 ✓</span>'
+      : avg >= 90 ? '<span class="tag tag-delivered">Within 90–100 ✓</span>'
+      : '<span class="tag tag-cancelled">Below 90</span>';
+    const conv = s.connected ? Math.round(s.ordered / s.connected * 100) + "%" : "—";
+    return `<tr><td><b>${esc(s.staff)}</b></td><td>${days}</td><td>${s.calls}</td><td><b>${avg}</b></td>
+      <td>${bench}</td><td>${s.connected}</td><td>${s.ordered}</td><td>${s.already}</td><td><b>${conv}</b></td></tr>`;
+  }).join("") : `<tr><td colspan="9" style="color:var(--muted)">No call logs in this filter yet.</td></tr>`;
+  // Entry list
+  $("#clRows").innerHTML = rows.length ? rows.map(r => `<tr>
+    <td>${esc(String(r.log_date || "").slice(0, 10))}</td><td><b>${esc(r.staff_name)}</b></td>
+    <td>${Number(r.total_calls || 0)}</td><td>${Number(r.connected || 0)}</td>
+    <td>${Number(r.ordered || 0)}</td><td>${Number(r.already_ordered || 0)}</td>
+    <td>${esc(r.note || "—")}</td>
+    <td>${isAgent() || r.id == null ? "" : `<button type="button" class="btn btn-ghost" data-cl-del="${esc(r.id)}">Delete</button>`}</td></tr>`).join("")
+    : `<tr><td colspan="8" style="color:var(--muted)">No call logs in this filter yet.</td></tr>`;
+  $("#clRows").querySelectorAll("[data-cl-del]").forEach(b => b.onclick = async () => {
+    if (!await confirmDialog("Delete this call log entry?")) return;
+    const { error } = await db.from("call_logs").delete().eq("id", b.dataset.clDel);
+    if (error) { toast("Delete failed: " + error.message, true); return; }
+    toast("Call log deleted.");
+    loadCallLog();
+  });
+}
+$("#clReloadBtn") && ($("#clReloadBtn").onclick = loadCallLog);
+$("#clFilterBtn") && ($("#clFilterBtn").onclick = loadCallLog);
+$("#clSaveBtn") && ($("#clSaveBtn").onclick = async () => {
+  const payload = {
+    staff_name: $("#clStaff").value,
+    log_date: $("#clDate").value,
+    total_calls: Math.max(0, Number($("#clTotal").value) || 0),
+    connected: Math.max(0, Number($("#clConnected").value) || 0),
+    ordered: Math.max(0, Number($("#clOrdered").value) || 0),
+    already_ordered: Math.max(0, Number($("#clAlready").value) || 0),
+    note: $("#clNote").value.trim() || null,
+  };
+  if (!payload.staff_name) { toast("Select staff first.", true); return; }
+  if (!payload.log_date) { toast("Select a date.", true); return; }
+  if (payload.connected > payload.total_calls) { toast("Connected cannot be more than total calls.", true); return; }
+  const btn = $("#clSaveBtn"); btn.disabled = true;
+  const { error } = await db.from("call_logs").insert(payload);
+  btn.disabled = false;
+  if (error) { toast("Call log save failed: " + error.message, true); return; }
+  toast(`Call log saved for ${payload.staff_name}.`);
+  ["clTotal", "clConnected", "clNote"].forEach(id => $("#" + id).value = "");
+  $("#clOrdered").value = "0"; $("#clAlready").value = "0";
+  loadCallLog();
+});
+$("#clExportBtn") && ($("#clExportBtn").onclick = () => {
+  if (!lastCallLogs.length) { toast("No call logs to export in this filter.", true); return; }
+  const lines = [["Staff", "Date", "Total Calls", "Connected", "Ordered (Confirmed)", "Already Ordered", "Note"].map(p5CsvCell).join(",")];
+  for (const r of lastCallLogs) lines.push([r.staff_name, String(r.log_date || "").slice(0, 10),
+    r.total_calls, r.connected, r.ordered, r.already_ordered, r.note || ""].map(p5CsvCell).join(","));
+  p5Download(`gadgethobe-call-log-${p5DateStr(new Date())}.csv`, "\ufeff" + lines.join("\r\n"));
+  toast("Call log exported.");
+});
+/* CSV import with preview */
+function parseCsvLine(line) {
+  const out = []; let cur = "", inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (inQ) {
+      if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      else if (c === '"') inQ = false;
+      else cur += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ",") { out.push(cur.trim()); cur = ""; }
+    else cur += c;
+  }
+  out.push(cur.trim());
+  return out;
+}
+function normalizeImportDate(v) {
+  const s = String(v || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/); // DD/MM/YYYY
+  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  return "";
+}
+function previewCallImport() {
+  const text = $("#clImportText").value.trim();
+  clImportRows = [];
+  $("#clImportBtn").classList.add("hidden");
+  if (!text) { $("#clImportPreview").innerHTML = `<p style="color:var(--muted);margin:0">Paste CSV or choose a file first.</p>`; return; }
+  const errors = [];
+  text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach((line, idx) => {
+    const cells = parseCsvLine(line);
+    if (idx === 0 && /staff|name/i.test(cells[0]) && /date/i.test(cells[1] || "")) return; // header
+    const [staff, dateRaw, total, connected, ordered, already, note] = cells;
+    const logDate = normalizeImportDate(dateRaw);
+    if (!staff || !logDate) { errors.push(`Line ${idx + 1}: staff and a valid date (YYYY-MM-DD) are required.`); return; }
+    const row = {
+      staff_name: staff, log_date: logDate,
+      total_calls: Math.max(0, Number(total) || 0),
+      connected: Math.max(0, Number(connected) || 0),
+      ordered: Math.max(0, Number(ordered) || 0),
+      already_ordered: Math.max(0, Number(already) || 0),
+      note: note || null,
+    };
+    if (row.connected > row.total_calls) errors.push(`Line ${idx + 1} (${staff}): connected is more than total calls.`);
+    clImportRows.push(row);
+  });
+  $("#clImportPreview").innerHTML =
+    (errors.length ? `<p style="color:var(--red);margin:0 0 10px">${errors.map(esc).join("<br>")}</p>` : "") +
+    (clImportRows.length ? `<div class="table-scroll"><table class="simple" aria-label="Import preview"><thead><tr>
+      <th>Staff</th><th>Date</th><th>Total</th><th>Connected</th><th>Ordered</th><th>Already Ordered</th><th>Note</th></tr></thead>
+      <tbody>${clImportRows.map(r => `<tr><td><b>${esc(r.staff_name)}</b></td><td>${esc(r.log_date)}</td>
+        <td>${r.total_calls}</td><td>${r.connected}</td><td>${r.ordered}</td><td>${r.already_ordered}</td>
+        <td>${esc(r.note || "—")}</td></tr>`).join("")}</tbody></table></div>
+      <p style="color:var(--muted);margin:10px 0 0">${clImportRows.length} row(s) ready. Check them, then click “Import Previewed Rows”.</p>`
+      : `<p style="color:var(--muted);margin:0">No valid rows found.</p>`);
+  if (clImportRows.length && !errors.length) $("#clImportBtn").classList.remove("hidden");
+}
+$("#clPreviewBtn") && ($("#clPreviewBtn").onclick = previewCallImport);
+$("#clImportFile") && ($("#clImportFile").onchange = async e => {
+  const f = e.target.files?.[0]; if (!f) return;
+  $("#clImportText").value = await f.text();
+  previewCallImport();
+});
+$("#clImportBtn") && ($("#clImportBtn").onclick = async () => {
+  if (!clImportRows.length) { toast("Preview the CSV first.", true); return; }
+  if (!await confirmDialog(`Import ${clImportRows.length} call log row(s)?`)) return;
+  const btn = $("#clImportBtn"); btn.disabled = true; btn.textContent = "Importing…";
+  const { error } = await db.from("call_logs").insert(clImportRows);
+  btn.disabled = false; btn.textContent = "Import Previewed Rows";
+  if (error) { toast("Import failed: " + error.message, true); return; }
+  toast(`${clImportRows.length} call log row(s) imported.`);
+  clImportRows = [];
+  $("#clImportText").value = ""; $("#clImportFile").value = "";
+  $("#clImportPreview").innerHTML = ""; $("#clImportBtn").classList.add("hidden");
+  loadCallLog();
+});
+
+/* ----- Backup export (supervisor / admin) ----- */
+async function exportBackup() {
+  if (isAgent()) { toast("Backup export is for supervisor / admin only.", true); return; }
+  toast("Preparing backup…");
+  const grab = async (table, cols = "*", limit = 5000) => {
+    try {
+      const { data, error } = await db.from(table).select(cols)
+        .order("created_at", { ascending: false }).limit(limit);
+      return error ? { error: error.message, rows: [] } : { rows: data || [] };
+    } catch (e) { return { error: e.message, rows: [] }; }
+  };
+  const [ordersB, staffB, couponsB, targetsB, callsB] = await Promise.all([
+    grab("orders", erpColsOk ? ERP_COLS : BASE_COLS),
+    grab("staff"), grab("coupons"), grab("agent_targets"), grab("call_logs"),
+  ]);
+  const backup = {
+    app: "Gadgethobe ERP backup",
+    exported_at: new Date().toISOString(),
+    exported_by: user?.email || null,
+    note: "Orders are capped at the latest 5000 rows.",
+    counts: { orders: ordersB.rows.length, staff: staffB.rows.length, coupons: couponsB.rows.length,
+      agent_targets: targetsB.rows.length, call_logs: callsB.rows.length },
+    errors: { orders: ordersB.error || null, staff: staffB.error || null, coupons: couponsB.error || null,
+      agent_targets: targetsB.error || null, call_logs: callsB.error || null },
+    orders: ordersB.rows, staff: staffB.rows, coupons: couponsB.rows,
+    agent_targets: targetsB.rows, call_logs: callsB.rows,
+  };
+  p5Download(`gadgethobe-erp-backup-${p5DateStr(new Date())}.json`,
+    JSON.stringify(backup, null, 2), "application/json;charset=utf-8");
+  toast(`Backup downloaded: ${backup.counts.orders} orders, ${backup.counts.staff} staff, ${backup.counts.coupons} coupons.`);
+}
+
+/* ----- Barcode / serial quick search (scanner types + Enter) ----- */
+function quickSerialSearch() {
+  const v = $("#quickSerial").value.trim();
+  $("#fSerial").value = v;
+  extraFilter = null; page = 1;
+  showView("list");
+  loadCounts(); loadOrders();
+  if (v) toast(`Searching serial: ${v}`);
+}
+$("#quickSerialBtn") && ($("#quickSerialBtn").onclick = quickSerialSearch);
+$("#quickSerial") && ($("#quickSerial").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); quickSerialSearch(); }
+}));

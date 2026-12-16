@@ -219,3 +219,57 @@ create policy "erp_all_warranty_claims" on public.warranty_claims for all to aut
   with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')));
 
 notify pgrst, 'reload schema';
+
+-- Phase 5: agent targets + call log
+create table if not exists public.agent_targets (
+  id uuid primary key default gen_random_uuid(),
+  staff_name text not null,
+  month text not null check (month ~ '^[0-9]{4}-[0-9]{2}$'),
+  target_orders integer not null default 0,
+  target_sales numeric not null default 0,
+  created_at timestamptz not null default now(),
+  unique (staff_name, month)
+);
+create table if not exists public.call_logs (
+  id uuid primary key default gen_random_uuid(),
+  staff_name text not null,
+  log_date date not null default current_date,
+  total_calls integer not null default 0,
+  connected integer not null default 0,
+  ordered integer not null default 0,
+  already_ordered integer not null default 0,
+  note text,
+  created_at timestamptz not null default now()
+);
+create index if not exists call_logs_log_date_idx on public.call_logs (log_date);
+create index if not exists call_logs_staff_idx on public.call_logs (staff_name);
+alter table public.agent_targets enable row level security;
+alter table public.call_logs enable row level security;
+grant select, insert, update, delete on public.agent_targets, public.call_logs to authenticated;
+revoke select, insert, update, delete on public.agent_targets, public.call_logs from anon;
+
+-- Targets: all ERP roles can view; only supervisor/admin can write.
+drop policy if exists "erp_select_agent_targets" on public.agent_targets;
+create policy "erp_select_agent_targets" on public.agent_targets for select to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')));
+drop policy if exists "erp_write_agent_targets" on public.agent_targets;
+create policy "erp_write_agent_targets" on public.agent_targets for all to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor')))
+  with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor')));
+
+-- Call logs: all ERP roles can view/add; only supervisor/admin can update/delete.
+drop policy if exists "erp_select_call_logs" on public.call_logs;
+create policy "erp_select_call_logs" on public.call_logs for select to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')));
+drop policy if exists "erp_insert_call_logs" on public.call_logs;
+create policy "erp_insert_call_logs" on public.call_logs for insert to authenticated
+  with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')));
+drop policy if exists "erp_write_call_logs" on public.call_logs;
+create policy "erp_write_call_logs" on public.call_logs for update to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor')))
+  with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor')));
+drop policy if exists "erp_delete_call_logs" on public.call_logs;
+create policy "erp_delete_call_logs" on public.call_logs for delete to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor')));
+
+notify pgrst, 'reload schema';
