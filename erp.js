@@ -28,7 +28,7 @@ const SUB_STATUSES = ["", "Customer Confirmation", "Delivery Issue", "Duplicate 
   "Network Issue", "No Answer", "Price Issue", "Stock Out", "Test Order"];
 
 const BASE_COLS = "id,order_number,customer_name,phone,address,email,items,subtotal,delivery_area,delivery_charge,total,payment_method,payment_status,status,created_at";
-const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code,courier,pickup_date,shipping_total,shipping_paid,discount,extra_charge,coupon,total_paid,city,division,district,area,supervised_by,shipping_name,shipping_email,shipping_phone,shipping_city,shipping_address,postcode,address2,delivery_instruction,shipping_postcode,shipping_address2,shipping_division,shipping_district,shipping_area,followup_at,followup_note";
+const ERP_COLS  = BASE_COLS + ",sub_status,order_notes,assigned_to,order_source,order_concern,serial_code,courier,pickup_date,shipping_total,shipping_paid,discount,extra_charge,coupon,total_paid,city,division,district,area,supervised_by,shipping_name,shipping_email,shipping_phone,shipping_city,shipping_address,postcode,address2,delivery_instruction,shipping_postcode,shipping_address2,shipping_division,shipping_district,shipping_area,followup_at,followup_note,consignment_id,courier_status,cod_collected,refund_amount,refund_method,refund_date,return_condition,discount_type,deleted_at,stock_applied";
 const PRODUCT_SOURCES = ["Not found","In stock","Pre Order","DJ"];
 const PRODUCT_STATUSES = ["Inventory","Gadgethobe Shop","Care","Pickup-Dhaka","Pickup-Chattogram","Pickup-Khulna","Pickup-Rajshahi","Pickup-Sylhet"];
 
@@ -177,14 +177,15 @@ async function loadCounts() {
   counts = {};
   const from = $("#fFrom")?.value, to = $("#fTo")?.value;
   const dateQ = q => { if (from) q = q.gte("created_at", from + "T00:00:00"); if (to) q = q.lte("created_at", to + "T23:59:59"); return q; };
+  const alive = q => erpColsOk ? q.is("deleted_at", null) : q;
   const jobs = FILTER_STATUSES.map(async ([status]) => {
-    const { count, error } = await dateQ(db.from("orders")
-      .select("id", { count: "exact", head: true }).eq("status", status));
+    const { count, error } = await dateQ(alive(db.from("orders")
+      .select("id", { count: "exact", head: true })).eq("status", status));
     counts[status] = error ? null : (count || 0);
   });
   jobs.push((async () => {
-    const { count, error } = await dateQ(db.from("orders")
-      .select("id", { count: "exact", head: true }));
+    const { count, error } = await dateQ(alive(db.from("orders")
+      .select("id", { count: "exact", head: true })));
     counts.all = error ? null : (count || 0);
   })());
   await Promise.all(jobs);
@@ -215,6 +216,7 @@ function applyFilters(q, opts = {}) {
   const from = $("#fFrom").value, to = $("#fTo").value;
   const status = statusFilterValue();
 
+  if (erpColsOk) q = q.is("deleted_at", null);
   if (extraFilter === "failed") q = q.eq("status", "cancelled");
   else if (extraFilter === "followup" && erpColsOk) {
     const end = new Date(); end.setHours(23, 59, 59, 999);
@@ -277,7 +279,7 @@ async function loadOrders() {
   };
 
   let { data, count, error } = await run(erpColsOk ? ERP_COLS : BASE_COLS);
-  if (error && erpColsOk && /sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|followup|column/i.test(error.message)) {
+  if (error && erpColsOk && /sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|followup|consignment|courier_status|cod_collected|refund_|return_condition|discount_type|deleted_at|stock_applied|column/i.test(error.message)) {
     erpColsOk = false;
     $("#schemaBanner").classList.add("show");
     ({ data, count, error } = await run(BASE_COLS));
@@ -352,7 +354,7 @@ async function fetchCustomerOrders(phone) {
   const { data, error } = await db.from("orders")
     .select(erpColsOk ? ERP_COLS : BASE_COLS)
     .ilike("phone", `%${digits}%`).order("created_at", { ascending: false }).limit(50);
-  return error ? [] : (data || []);
+  return error ? [] : (data || []).filter(o => !o.deleted_at);
 }
 function customerHistoryHtml(rows, currentId) {
   const c = st => rows.filter(o => o.status === st).length;
@@ -575,7 +577,7 @@ async function updateOrder(id, { status, sub_status, note, assigned_to, supervis
   }
   const { error } = await db.from("orders").update(patch).eq("id", id);
   if (error) {
-    if (/sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|followup|column/i.test(error.message)) {
+    if (/sub_status|order_notes|assigned_to|order_source|order_concern|serial_code|courier|pickup_date|shipping|discount|extra_charge|coupon|total_paid|city|division|district|area|postcode|address2|delivery_instruction|followup|consignment|courier_status|cod_collected|refund_|return_condition|discount_type|deleted_at|stock_applied|column/i.test(error.message)) {
       erpColsOk = false;
       $("#schemaBanner").classList.add("show");
       const retry = await db.from("orders").update({ status }).eq("id", id);
@@ -592,8 +594,126 @@ async function updateOrder(id, { status, sub_status, note, assigned_to, supervis
   if (hErr && /order_history|relation|does not exist/i.test(hErr.message)) {
     $("#schemaBanner").classList.add("show"); // history table missing; order itself updated
   }
+  let ord = (currentOrder && currentOrder.id === id) ? currentOrder : orders.find(o => o.id === id);
+  if (!ord && erpColsOk) {
+    const { data } = await db.from("orders").select(ERP_COLS).eq("id", id).single();
+    ord = data;
+  }
+  if (ord) { ord.status = status; await applyStockForStatus(ord, status); }
   return true;
 }
+
+
+/* ---------------- Stock ---------------- */
+const STOCK_DEDUCT = ["confirmed", "payment-received", "shipped", "delivered"];
+const STOCK_RESTORE = ["cancelled", "returned", "refunded"];
+async function adjustStock(order, direction) {
+  // direction: -1 deduct, +1 restore. Returns list of warnings.
+  const warnings = [];
+  const byProduct = {};
+  for (const x of itemsOf(order)) {
+    const pid = x.product_id || x.id;
+    if (!pid) continue;
+    byProduct[pid] = (byProduct[pid] || 0) + itemQty(x);
+  }
+  for (const [pid, qty] of Object.entries(byProduct)) {
+    const { data: p, error } = await db.from("products").select("id,name,stock").eq("id", pid).single();
+    if (error || !p) { warnings.push(`stock not found for product ${pid}`); continue; }
+    const next = Number(p.stock || 0) + direction * qty;
+    if (next < 0) warnings.push(`"${p.name}" stock would go negative (${p.stock} − ${qty})`);
+    const { error: uErr } = await db.from("products").update({ stock: next }).eq("id", pid);
+    if (uErr) warnings.push(`stock update failed for "${p.name}": ${uErr.message}`);
+  }
+  return warnings;
+}
+async function applyStockForStatus(order, newStatus) {
+  if (!erpColsOk || !order) return;
+  try {
+    if (STOCK_DEDUCT.includes(newStatus) && !order.stock_applied) {
+      const w = await adjustStock(order, -1);
+      const { error } = await db.from("orders").update({ stock_applied: true }).eq("id", order.id);
+      if (!error) order.stock_applied = true;
+      await db.from("order_history").insert({ order_id: order.id, status: newStatus,
+        note: `Stock deducted for ${itemsOf(order).length} item(s)${w.length ? " · ⚠️ " + w.join("; ") : ""}`, changed_by: user.email });
+      if (w.length) toast("Stock warning: " + w.join("; "), true);
+    } else if (STOCK_RESTORE.includes(newStatus) && order.stock_applied) {
+      const w = await adjustStock(order, +1);
+      const { error } = await db.from("orders").update({ stock_applied: false }).eq("id", order.id);
+      if (!error) order.stock_applied = false;
+      await db.from("order_history").insert({ order_id: order.id, status: newStatus,
+        note: `Stock restored${w.length ? " · ⚠️ " + w.join("; ") : ""}`, changed_by: user.email });
+      if (w.length) toast("Stock warning: " + w.join("; "), true);
+    }
+  } catch (e) { toast("Stock update failed: " + e.message, true); }
+}
+
+/* ---------------- Dashboard ---------------- */
+async function loadDashboard() {
+  $("#dashSub").textContent = "Loading…";
+  const { data, error } = await db.from("orders").select(erpColsOk ? ERP_COLS : BASE_COLS)
+    .order("created_at", { ascending: false }).limit(5000);
+  if (error) { $("#dashSub").textContent = "Could not load: " + error.message; return; }
+  const all = (data || []).filter(o => !o.deleted_at);
+  const now = new Date();
+  const startOf = daysAgo => { const d = new Date(now); d.setDate(d.getDate() - daysAgo); d.setHours(0,0,0,0); return d; };
+  const inRange = (o, from) => new Date(o.created_at) >= from;
+  const sum = (rows, f) => rows.reduce((s, o) => s + f(o), 0);
+  const periods = [["Today", startOf(0)], ["Last 7 days", startOf(6)], ["Last 30 days", startOf(29)]];
+  const cards = periods.map(([label, from]) => {
+    const rows = all.filter(o => inRange(o, from));
+    return `<div class="card dash-card"><div class="k">${label} orders</div><div class="v">${rows.length}</div>
+      <div class="s">Confirmed ${rows.filter(o=>o.status==="confirmed").length} · Delivered ${rows.filter(o=>o.status==="delivered").length} · Cancelled ${rows.filter(o=>o.status==="cancelled").length}</div></div>`;
+  });
+  const salesRows = all.filter(o => ["confirmed","payment-received","shipped","delivered","product-in-shop"].includes(o.status));
+  const dueRows = all.filter(o => !["cancelled","returned","refunded"].includes(o.status));
+  const shipped = all.filter(o => o.status === "shipped");
+  const fuDue = all.filter(o => o.followup_at && new Date(o.followup_at) <= new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
+    && ["pending","confirmed"].includes(o.status)).length;
+  cards.push(`<div class="card dash-card"><div class="k">Sales (confirmed+)</div><div class="v">${money(sum(salesRows, o=>Number(o.total||0)))}</div>
+    <div class="s">${salesRows.length} orders · all time (max 5000)</div></div>`);
+  cards.push(`<div class="card dash-card"><div class="k">Total due</div><div class="v">${money(sum(dueRows, dueOf))}</div>
+    <div class="s">Open orders</div></div>`);
+  cards.push(`<div class="card dash-card"><div class="k">COD to collect</div><div class="v">${money(sum(shipped, o=>Math.max(0, dueOf(o)-Number(o.cod_collected||0))))}</div>
+    <div class="s">${shipped.length} delivery in progress</div></div>`);
+  cards.push(`<div class="card dash-card"><div class="k">Follow-ups due</div><div class="v">${fuDue}</div>
+    <div class="s">Due today or overdue</div></div>`);
+  $("#dashCards").innerHTML = cards.join("");
+  $("#dashSub").textContent = `${all.length} orders loaded`;
+  const kvRows = pairs => pairs.length ? pairs.map(([k,v]) =>
+    `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`).join("")
+    : `<p style="color:var(--muted);margin:0">No data.</p>`;
+  const group = (rows, keyFn) => {
+    const m = {};
+    for (const o of rows) { const k = keyFn(o) || "—"; (m[k] = m[k] || []).push(o); }
+    return Object.entries(m).sort((a,b)=>b[1].length-a[1].length);
+  };
+  $("#dashStatus").innerHTML = kvRows(STATUSES.map(([v,l]) =>
+    [l, `${all.filter(o=>o.status===v).length} · ${money(sum(all.filter(o=>o.status===v), o=>Number(o.total||0)))}`])
+    .filter(([,v]) => !v.startsWith("0 ")));
+  $("#dashSource").innerHTML = kvRows(group(all, o=>o.order_source).map(([k,rows]) =>
+    [k, `${rows.length} orders · ${money(sum(rows,o=>Number(o.total||0)))}`]));
+  $("#dashStaff").innerHTML = kvRows(group(all, o=>o.assigned_to).map(([k,rows]) =>
+    [k, `${rows.length} orders · Delivered ${rows.filter(o=>o.status==="delivered").length} · Cancelled ${rows.filter(o=>o.status==="cancelled").length}`]));
+  const { data: prods } = await db.from("products").select("id,name,stock,sku").lte("stock", 3)
+    .order("stock", { ascending: true }).limit(50);
+  $("#dashLowStock").innerHTML = kvRows((prods || []).map(p =>
+    [`${p.name}${p.sku ? " ("+p.sku+")" : ""}`, `Stock ${p.stock ?? 0}`]));
+  const courierRows = group(all.filter(o=>o.courier && (["shipped","delivered","returned"].includes(o.status) || o.courier_status)), o=>o.courier);
+  $("#dashCourier").innerHTML = kvRows(courierRows.map(([k,rows]) => {
+    const due = sum(rows, dueOf), collected = sum(rows, o=>Number(o.cod_collected||0));
+    return [k, `${rows.length} parcels · COD due ${money(due)} · Collected ${money(collected)} · Remaining ${money(Math.max(0,due-collected))}`];
+  }));
+  const today = all.filter(o => inRange(o, startOf(0)));
+  const todayDelivered = today.filter(o=>o.status==="delivered");
+  $("#dashClosing").innerHTML = kvRows([
+    ["Orders today", today.length],
+    ["Delivered today (placed today)", todayDelivered.length],
+    ["COD collected (orders placed today)", money(sum(today, o=>Number(o.cod_collected||0)))],
+    ["Payments paid (orders placed today)", money(sum(today, totalPaidOf))],
+    ["Refunds recorded", money(sum(all, o=>Number(o.refund_amount||0)))],
+  ]);
+}
+$("#dashReloadBtn").onclick = loadDashboard;
 
 /* ---------------- Detail ---------------- */
 async function openDetail(id) {
@@ -613,6 +733,7 @@ function showView(name) {
   $("#listView").classList.toggle("hidden", name !== "list");
   $("#detailView").classList.toggle("hidden", name !== "detail");
   $("#editView").classList.toggle("hidden", name !== "edit");
+  $("#dashboardView").classList.toggle("hidden", name !== "dashboard");
   sidebar.classList.remove("open"); scrim.classList.remove("show");
 }
 function backToList() {
@@ -720,12 +841,27 @@ function renderDetail(o) {
   $("#dPickupDate").value = (o.pickup_date || "").slice(0, 10);
   $("#dShippingTotal").value = o.shipping_total ?? "";
   $("#dShippingPaid").value = o.shipping_paid ?? "";
+  $("#dConsignment").value = o.consignment_id || "";
+  $("#dCourierStatus").value = o.courier_status || "";
+  $("#dCodCollected").value = o.cod_collected ?? "";
+  const refundRelated = ["refund-request","pending-refund","refunded","returned","non-refundable"].includes(o.status)
+    || o.refund_amount || o.return_condition;
+  $("#refundCard").classList.toggle("hidden", !refundRelated);
+  $("#rfAmount").value = o.refund_amount ?? "";
+  $("#rfMethod").value = o.refund_method || "";
+  $("#rfDate").value = (o.refund_date || "").slice(0, 10);
+  $("#rfCondition").value = o.return_condition || "";
+  $("#rfRestock").checked = false;
   $("#courierStatus").innerHTML = o.courier ? [
     ["Courier", o.courier],
     ["Pickup Date", o.pickup_date ? fmtDate(o.pickup_date).date : "—"],
     ["Shipping Total", money(o.shipping_total)],
     ["Shipping Paid", money(o.shipping_paid)],
     ["Shipping Due", money(Math.max(0, Number(o.shipping_total||0) - Number(o.shipping_paid||0)))],
+    ["Consignment ID", o.consignment_id || "—"],
+    ["Courier Status", o.courier_status || "—"],
+    ["COD Collected", money(o.cod_collected)],
+    ["COD Remaining", money(Math.max(0, dueOf(o) - Number(o.cod_collected || 0)))],
   ].map(([k, v]) => `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join("")
   : `<div class="empty" style="padding:28px"><div class="art">📭</div><p style="margin:0">No data</p></div>`;
   loadPayments(o.id);
@@ -830,6 +966,7 @@ document.querySelectorAll("[data-nav]").forEach(a =>
     document.querySelectorAll("[data-nav]").forEach(x => x.classList.toggle("active", x === a));
     const nav = a.dataset.nav;
     if (nav === "add") { openEdit(null); return; }
+    if (nav === "dashboard") { showView("dashboard"); loadDashboard(); return; }
     extraFilter = nav === "pre" ? "pre" : nav === "failed" ? "failed" : nav === "followup" ? "followup" : null;
     const radioVal = nav === "failed" ? "cancelled" : "all";
     const r = document.querySelector(`input[name="statusFilter"][value="${radioVal}"]`);
@@ -847,6 +984,9 @@ $("#courierUpdateBtn").onclick = async () => {
     pickup_date: $("#dPickupDate").value || null,
     shipping_total: Number($("#dShippingTotal").value) || 0,
     shipping_paid: Number($("#dShippingPaid").value) || 0,
+    consignment_id: $("#dConsignment").value.trim() || null,
+    courier_status: $("#dCourierStatus").value || null,
+    cod_collected: Number($("#dCodCollected").value) || 0,
   };
   patch.delivery_charge = patch.shipping_total;
   patch.total = orderTotal({ ...currentOrder, shipping_total: patch.shipping_total });
@@ -858,13 +998,84 @@ $("#courierUpdateBtn").onclick = async () => {
   Object.assign(currentOrder, patch);
   await db.from("order_history").insert({
     order_id: currentOrder.id, status: currentOrder.status,
-    note: `Courier updated: ${patch.courier || "—"}, shipping ${money(patch.shipping_total)}, paid ${money(patch.shipping_paid)}, new total ${money(patch.total)}, due ${money(Math.max(0, patch.total - totalPaidOf(currentOrder)))}`,
+    note: `Courier updated: ${patch.courier || "—"}${patch.consignment_id ? " · Consignment " + patch.consignment_id : ""}${patch.courier_status ? " · " + patch.courier_status : ""} · COD collected ${money(patch.cod_collected)}, shipping ${money(patch.shipping_total)}, paid ${money(patch.shipping_paid)}, new total ${money(patch.total)}, due ${money(Math.max(0, patch.total - totalPaidOf(currentOrder)))}`,
     changed_by: user.email,
   });
   renderDetail(currentOrder);
   loadTimeline(currentOrder.id);
   toast("Courier charges updated.");
 };
+
+/* ---------------- Refund / return, clone, delete ---------------- */
+$("#rfSaveBtn").onclick = async () => {
+  if (!currentOrder) return;
+  const patch = {
+    refund_amount: Number($("#rfAmount").value) || 0,
+    refund_method: $("#rfMethod").value || null,
+    refund_date: $("#rfDate").value || null,
+    return_condition: $("#rfCondition").value || null,
+  };
+  const { error } = await db.from("orders").update(patch).eq("id", currentOrder.id);
+  if (error) { toast("Refund/return save failed: " + error.message, true); return; }
+  Object.assign(currentOrder, patch);
+  let restockNote = "";
+  if ($("#rfRestock").checked && currentOrder.stock_applied) {
+    const w = await adjustStock(currentOrder, +1);
+    const { error: sErr } = await db.from("orders").update({ stock_applied: false }).eq("id", currentOrder.id);
+    if (!sErr) currentOrder.stock_applied = false;
+    restockNote = ` · Stock restocked${w.length ? " ⚠️ " + w.join("; ") : ""}`;
+  } else if ($("#rfRestock").checked) restockNote = " · Restock requested (stock was not deducted)";
+  await db.from("order_history").insert({ order_id: currentOrder.id, status: currentOrder.status,
+    note: `Refund/return updated: ${money(patch.refund_amount)} via ${patch.refund_method || "—"}${patch.refund_date ? " on " + patch.refund_date : ""} · Condition: ${patch.return_condition || "—"}${restockNote}`,
+    changed_by: user.email });
+  renderDetail(currentOrder); loadTimeline(currentOrder.id);
+  toast("Refund / return saved.");
+};
+$("#cloneOrderBtn").onclick = async () => {
+  if (!currentOrder) return;
+  if (!await confirmDialog(`Clone order ${currentOrder.order_number} as a new Payment Pending order?`)) return;
+  const o = currentOrder;
+  const payload = {
+    order_number: "GH" + Date.now().toString().slice(-10),
+    customer_name: o.customer_name, phone: o.phone, email: o.email, address: o.address,
+    address2: o.address2, city: o.city, division: o.division, district: o.district, area: o.area,
+    postcode: o.postcode, delivery_area: o.delivery_area, items: itemsOf(o).map(normItem),
+    subtotal: o.subtotal, discount: o.discount || 0, discount_type: o.discount_type || "Fixed",
+    extra_charge: o.extra_charge || 0, coupon: o.coupon, delivery_instruction: o.delivery_instruction,
+    courier: o.courier, shipping_total: o.shipping_total, shipping_paid: 0,
+    delivery_charge: o.delivery_charge, total: o.total,
+    status: "pending", sub_status: null, order_source: o.order_source, order_concern: o.order_concern,
+    payment_method: o.payment_method, payment_status: "unpaid", total_paid: 0,
+    assigned_to: o.assigned_to, supervised_by: o.supervised_by, serial_code: o.serial_code,
+    shipping_name: o.shipping_name, shipping_email: o.shipping_email, shipping_phone: o.shipping_phone,
+    shipping_city: o.shipping_city, shipping_address: o.shipping_address,
+    shipping_division: o.shipping_division, shipping_district: o.shipping_district,
+    shipping_area: o.shipping_area, shipping_postcode: o.shipping_postcode, shipping_address2: o.shipping_address2,
+    order_notes: `Cloned from ${o.order_number}`, stock_applied: false,
+  };
+  let { data: saved, error } = await db.from("orders").insert(payload).select().single();
+  if (error && /column|does not exist/i.test(error.message)) {
+    const { discount_type, stock_applied, ...base } = payload;
+    ({ data: saved, error } = await db.from("orders").insert(base).select().single());
+  }
+  if (error || !saved) { toast("Clone failed: " + (error?.message || "unknown"), true); return; }
+  await db.from("order_history").insert({ order_id: saved.id, status: "pending",
+    note: `Order cloned from ${o.order_number}`, changed_by: user.email });
+  toast(`Cloned as ${saved.order_number}.`);
+  orders = [saved, ...orders];
+  openDetail(saved.id);
+};
+$("#deleteOrderBtn").onclick = async () => {
+  if (!currentOrder) return;
+  if (!await confirmDialog(`Delete order ${currentOrder.order_number}? It will be hidden from the list (soft delete).`)) return;
+  const { error } = await db.from("orders").update({ deleted_at: new Date().toISOString() }).eq("id", currentOrder.id);
+  if (error) { toast("Delete failed: " + error.message, true); return; }
+  await db.from("order_history").insert({ order_id: currentOrder.id, status: currentOrder.status,
+    note: "Order deleted (soft delete)", changed_by: user.email });
+  toast(`Order ${currentOrder.order_number} deleted.`);
+  backToList();
+};
+
 $("#dSupervised").addEventListener("change", async e => {
   if (!currentOrder) return;
   const val = e.target.value.trim();
@@ -927,6 +1138,7 @@ async function recalcPaid(order) {
   const { error: oErr } = await db.from("orders").update(patch).eq("id", order.id);
   if (oErr) throw oErr;
   Object.assign(order, patch);
+  if (patch.status) await applyStockForStatus(order, patch.status);
   return sum;
 }
 async function loadPayments(orderId) {
@@ -1121,6 +1333,14 @@ function fillCityOptions(selId, division, selected = "") {
 $("#bDivision").addEventListener("change", () => { fillCityOptions("bCity", $("#bDivision").value); syncShipping(); });
 $("#sDivision").addEventListener("change", () => fillCityOptions("sCity", $("#sDivision").value));
 
+const parseVariants = v => {
+  let arr = v;
+  if (typeof v === "string" && v.trim()) { try { arr = JSON.parse(v); } catch (_) { return []; } }
+  if (!Array.isArray(arr)) return [];
+  return arr.map(x => typeof x === "string" ? { name: x } : x)
+    .filter(x => x && (x.name || x.variant || x.storage))
+    .map(x => ({ name: x.name || x.variant || x.storage, price: x.price, sku: x.sku || x.code, stock: x.stock }));
+};
 const parseColors = v => {
   if (Array.isArray(v)) return v.map(String).filter(Boolean);
   if (typeof v === "string" && v.trim()) {
@@ -1229,10 +1449,24 @@ function selectProduct(p) {
   $("#pStockStatus").value = Number(p.stock) > 0 ? "In Stock" : "Out Of Stock";
   const colors = parseColors(p.colors);
   $("#pColor").innerHTML = (colors.length ? colors : ["Any"]).map(c => `<option>${esc(c)}</option>`).join("");
-  const variants = parseColors(p.variants || p.variant || p.storage);
-  $("#pVariant").innerHTML = (variants.length ? variants : ["Any"]).map(c => `<option>${esc(c)}</option>`).join("");
+  const variants = parseVariants(p.variants || p.variant || p.storage);
+  selectedProduct._variants = variants;
+  $("#pVariant").innerHTML = variants.length
+    ? variants.map((v, i) => `<option value="${esc(v.name)}" data-vi="${i}">${esc(v.name)}${v.price != null ? " — " + money(v.price) : ""}</option>`).join("")
+    : "<option>Any</option>";
+  if (variants.length) applyVariant(variants[0]);
   if (!$("#pCode").value) $("#pCode").focus();
 }
+function applyVariant(v) {
+  if (!v) return;
+  if (v.price != null && v.price !== "") { $("#pOriginalPrice").value = Number(v.price) || 0; $("#pPrice").value = Number(v.price) || 0; }
+  if (v.sku) $("#pCode").value = v.sku;
+  if (v.stock != null) $("#pStockStatus").value = Number(v.stock) > 0 ? "In Stock" : "Out Of Stock";
+}
+$("#pVariant").addEventListener("change", e => {
+  const idx = e.target.selectedOptions[0]?.dataset?.vi;
+  if (idx != null && selectedProduct?._variants) applyVariant(selectedProduct._variants[Number(idx)]);
+});
 let prodSearchTimer = null;
 $("#prodSearch").addEventListener("input", e => {
   if (selectedProduct && e.target.value.trim() !== selectedProduct.name) selectedProduct = null;
@@ -1242,9 +1476,15 @@ $("#prodSearch").addEventListener("input", e => {
   if (q.length < 2) { box.classList.remove("show"); box.innerHTML = ""; return; }
   prodSearchTimer = setTimeout(async () => {
     const term = `%${q.replace(/[%_]/g, "")}%`;
+    const cleanQ = q.replace(/[%_,()]/g, "");
     let { data, error } = await db.from("products")
-      .select("id,name,brand,category,price,stock,image_url,colors").ilike("name", term).limit(10);
-    if (error) { // colors/brand may not exist on older schema
+      .select("id,name,brand,category,price,stock,image_url,colors,sku,variants")
+      .or(`name.ilike.%${cleanQ}%,sku.ilike.%${cleanQ}%,brand.ilike.%${cleanQ}%`).limit(10);
+    if (error) { // sku/variants/colors/brand may not exist on older schema
+      ({ data, error } = await db.from("products")
+        .select("id,name,brand,category,price,stock,image_url,colors").ilike("name", term).limit(10));
+    }
+    if (error) {
       ({ data, error } = await db.from("products")
         .select("id,name,category,price,stock,image_url").ilike("name", term).limit(10));
     }
@@ -1254,7 +1494,7 @@ $("#prodSearch").addEventListener("input", e => {
       return;
     }
     box.innerHTML = data.map(p =>
-      `<button type="button" data-add-prod="${esc(p.id)}">${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : ""}<span style="flex:1">${esc(p.name)}<br><small style="color:var(--muted)">Stock: ${esc(p.stock ?? "—")}</small></span><b>${money(p.price)}</b></button>`).join("");
+      `<button type="button" data-add-prod="${esc(p.id)}">${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : ""}<span style="flex:1">${esc(p.name)}<br><small style="color:var(--muted)">${p.sku ? esc(p.sku) + " · " : ""}${p.brand ? esc(p.brand) + " · " : ""}Stock: ${esc(p.stock ?? "—")}</small></span><b>${money(p.price)}</b></button>`).join("");
     box.classList.add("show");
     box.querySelectorAll("[data-add-prod]").forEach(b =>
       b.onclick = () => selectProduct(data.find(x => String(x.id) === b.dataset.addProd)));
@@ -1408,7 +1648,7 @@ function fillEditForm(o) {
   $("#eCourierCharge").value = o?.shipping_total ?? o?.delivery_charge ?? 0;
   $("#eCourierPaid").value = o?.shipping_paid ?? 0;
   $("#eDiscount").value = o?.discount ?? 0;
-  $("#eDiscountType").value = o?.id ? (localStorage.getItem("gh-discount-type-" + o.id) || "Fixed") : "Fixed";
+  $("#eDiscountType").value = o?.discount_type || (o?.id ? (localStorage.getItem("gh-discount-type-" + o.id) || "Fixed") : "Fixed");
   $("#eCoupon").value = o?.coupon || "";
   $("#eDeliveryInstruction").value = o?.delivery_instruction || "";
   $("#eStatus").value = o?.status || "pending";
@@ -1505,6 +1745,7 @@ $("#editSaveBtn").onclick = async () => {
     items: editItems.map(normItem),
     subtotal: t.subtotal,
     discount: t.discount,
+    discount_type: $("#eDiscountType").value,
     extra_charge: t.extra,
     coupon: $("#eCoupon").value.trim() || null,
     delivery_instruction: $("#eDeliveryInstruction").value.trim() || null,
@@ -1540,7 +1781,7 @@ $("#editSaveBtn").onclick = async () => {
 
   const stripErp = p => {
     const { city, division, district, area, postcode, address2, delivery_instruction, courier, pickup_date,
-      discount, extra_charge, coupon, shipping_total, shipping_paid, sub_status, order_source, order_concern,
+      discount, discount_type, extra_charge, coupon, shipping_total, shipping_paid, sub_status, order_source, order_concern,
       order_notes, shipping_name, shipping_email, shipping_phone, shipping_division, shipping_city,
       shipping_district, shipping_area, shipping_postcode, shipping_address, shipping_address2, serial_code, ...base } = p;
     return base;
@@ -1586,6 +1827,7 @@ $("#editSaveBtn").onclick = async () => {
     changed_by: user.email,
   });
   currentOrder = saved;
+  await applyStockForStatus(saved, saved.status);
   toast(editOrderId ? `Order ${saved.order_number} updated.` : `Order ${saved.order_number} created.`);
   renderDetail(saved);
   showView("detail");

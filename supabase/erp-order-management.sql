@@ -99,6 +99,16 @@ create policy "admin_delete_order_payments" on public.order_payments
 
 notify pgrst, 'reload schema';
 
+-- Admin manual order creation ------------------------------------------------
+-- Manual Add New Order inserts into public.orders as the signed-in admin.
+-- Without this grant + policy the ERP save fails with "permission denied"
+-- (fixed live 2026-12-16; kept here so the migration matches the live DB).
+grant insert on public.orders to authenticated;
+drop policy if exists "admin_insert_orders" on public.orders;
+create policy "admin_insert_orders" on public.orders
+  for insert to authenticated
+  with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
+
 -- Manual order flow columns (AG-style form) ---------------------------------
 alter table public.orders add column if not exists postcode text;
 alter table public.orders add column if not exists address2 text;
@@ -108,4 +118,19 @@ alter table public.orders add column if not exists shipping_address2 text;
 alter table public.orders add column if not exists shipping_division text;
 alter table public.orders add column if not exists shipping_district text;
 alter table public.orders add column if not exists shipping_area text;
+notify pgrst, 'reload schema';
+
+-- P2: dashboard / stock / SKU-variants / courier reconciliation / refund ----
+alter table public.products add column if not exists sku text;
+alter table public.products add column if not exists variants jsonb;
+alter table public.orders add column if not exists consignment_id text;
+alter table public.orders add column if not exists courier_status text;
+alter table public.orders add column if not exists cod_collected numeric default 0;
+alter table public.orders add column if not exists refund_amount numeric default 0;
+alter table public.orders add column if not exists refund_method text;
+alter table public.orders add column if not exists refund_date date;
+alter table public.orders add column if not exists return_condition text;
+alter table public.orders add column if not exists discount_type text default 'Fixed';
+alter table public.orders add column if not exists deleted_at timestamptz;
+alter table public.orders add column if not exists stock_applied boolean default false;
 notify pgrst, 'reload schema';
