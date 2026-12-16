@@ -653,7 +653,15 @@ async function updateOrder(id, { status, sub_status, note, assigned_to, supervis
 /* ---------------- Stock ---------------- */
 const STOCK_DEDUCT = ["confirmed", "payment-received", "shipped", "delivered"];
 const STOCK_RESTORE = ["cancelled", "returned", "refunded"];
-async function adjustStock(order, direction) {
+async function writeStockLedger(productId, productName, changeQty, reason, reference) {
+  try {
+    await db.from("stock_ledger").insert({
+      product_id: productId || null, product_name: productName || null,
+      change_qty: changeQty, reason: reason || null, reference: reference || null,
+    });
+  } catch (_) { /* ledger table may not exist yet; stock change itself already applied */ }
+}
+async function adjustStock(order, direction, reason) {
   // direction: -1 deduct, +1 restore. Returns list of warnings.
   const warnings = [];
   const byProduct = {};
@@ -669,6 +677,9 @@ async function adjustStock(order, direction) {
     if (next < 0) warnings.push(`"${p.name}" stock would go negative (${p.stock} − ${qty})`);
     const { error: uErr } = await db.from("products").update({ stock: next }).eq("id", pid);
     if (uErr) warnings.push(`stock update failed for "${p.name}": ${uErr.message}`);
+    else await writeStockLedger(pid, p.name, direction * qty,
+      reason || (direction < 0 ? "Order confirmed / stock deducted" : "Order cancelled-returned / stock restored"),
+      order?.order_number || null);
   }
   return warnings;
 }
@@ -723,6 +734,30 @@ async function loadDashboard() {
     <div class="s">${shipped.length} delivery in progress</div></div>`);
   cards.push(`<div class="card dash-card"><div class="k">Follow-ups due</div><div class="v">${fuDue}</div>
     <div class="s">Due today or overdue</div></div>`);
+  // Phase 2 cards: inventory value, supplier due, open warranty claims (graceful if tables missing)
+  try {
+    const { data: invProds } = await db.from("products").select("stock,cost_price").limit(2000);
+    if (invProds) {
+      const invValue = invProds.reduce((t, x) => t + Number(x.stock || 0) * Number(x.cost_price || 0), 0);
+      const units = invProds.reduce((t, x) => t + Number(x.stock || 0), 0);
+      cards.push(`<div class="card dash-card"><div class="k">Inventory value (cost)</div><div class="v">${money(invValue)}</div>
+        <div class="s">${units} units in stock · ${invProds.length} products</div></div>`);
+    }
+  } catch (_) { /* cost_price column may not exist yet */ }
+  try {
+    const { data: purs } = await db.from("purchases").select("total_cost,paid").limit(5000);
+    if (purs) {
+      const due = purs.reduce((t, x) => t + Math.max(0, Number(x.total_cost || 0) - Number(x.paid || 0)), 0);
+      cards.push(`<div class="card dash-card"><div class="k">Supplier due</div><div class="v">${money(due)}</div>
+        <div class="s">${purs.length} purchase entries</div></div>`);
+    }
+  } catch (_) { /* purchases table may not exist yet */ }
+  try {
+    const { count: openClaims } = await db.from("warranty_claims")
+      .select("id", { count: "exact", head: true }).in("status", ["Received", "In Service", "Ready"]);
+    if (openClaims != null) cards.push(`<div class="card dash-card"><div class="k">Open warranty claims</div><div class="v">${openClaims}</div>
+      <div class="s">Received / In Service / Ready</div></div>`);
+  } catch (_) { /* warranty_claims table may not exist yet */ }
   $("#dashCards").innerHTML = cards.join("");
   $("#dashSub").textContent = `${all.length} orders loaded`;
   const kvRows = pairs => pairs.length ? pairs.map(([k,v]) =>
@@ -785,6 +820,9 @@ function showView(name) {
   $("#couponsView").classList.toggle("hidden", name !== "coupons");
   $("#noticesView").classList.toggle("hidden", name !== "notices");
   $("#pendingView").classList.toggle("hidden", name !== "pending");
+  $("#inventoryView").classList.toggle("hidden", name !== "inventory");
+  $("#purchasesView").classList.toggle("hidden", name !== "purchases");
+  $("#warrantyView").classList.toggle("hidden", name !== "warranty");
   sidebar.classList.remove("open"); scrim.classList.remove("show");
 }
 function backToList() {
@@ -1027,6 +1065,9 @@ document.querySelectorAll("[data-nav]").forEach(a =>
     if (nav === "coupons") { showView("coupons"); loadCoupons(); return; }
     if (nav === "notices") { showView("notices"); loadNotices(); return; }
     if (nav === "pending-products") { showView("pending"); loadPendingProducts(); return; }
+    if (nav === "inventory") { showView("inventory"); loadInventory(); return; }
+    if (nav === "purchases") { showView("purchases"); loadPurchases(); return; }
+    if (nav === "warranty") { showView("warranty"); loadWarranty(); return; }
     if (nav === "list") clearNewOrderAlert();
     extraFilter = nav === "pre" ? "pre" : nav === "failed" ? "failed" : nav === "followup" ? "followup" : nav === "computer" ? "computer" : null;
     const radioVal = nav === "failed" ? "cancelled" : "all";
@@ -1494,7 +1535,7 @@ $("#rfSaveBtn").onclick = async () => {
   Object.assign(currentOrder, patch);
   let restockNote = "";
   if ($("#rfRestock").checked && currentOrder.stock_applied) {
-    const w = await adjustStock(currentOrder, +1);
+    const w = await adjustStock(currentOrder, +1, "Refund/return restock");
     const { error: sErr } = await db.from("orders").update({ stock_applied: false }).eq("id", currentOrder.id);
     if (!sErr) currentOrder.stock_applied = false;
     restockNote = ` · Stock restocked${w.length ? " ⚠️ " + w.join("; ") : ""}`;
@@ -2685,5 +2726,376 @@ function startNewOrderPoll() {
   pollNewOrders();
   newOrderTimer = setInterval(pollNewOrders, 60000);
 }
+
+/* ---------------- Phase 2: Inventory / Purchases / Warranty ---------------- */
+let invProducts = [], supplierList = [], purchaseList = [], claimList = [], editingSupplierId = null;
+const WARRANTY_STATUSES = ["Received", "In Service", "Ready", "Delivered", "Rejected"];
+const todayStr = () => new Date().toISOString().slice(0, 10);
+
+async function fetchAllProducts() {
+  const { data, error } = await db.from("products").select("*").order("name").limit(2000);
+  if (error) throw error;
+  invProducts = data || [];
+  return invProducts;
+}
+
+/* ----- Inventory ----- */
+async function loadInventory() {
+  $("#invSub").textContent = "Loading…";
+  try { await fetchAllProducts(); }
+  catch (e) { $("#invRows").innerHTML = `<tr><td colspan="8" style="color:var(--muted)">Could not load products: ${esc(e.message)}</td></tr>`; return; }
+  $("#invSub").textContent = `${invProducts.length} products`;
+  renderInventory();
+  loadStockLedger();
+}
+function renderInventory() {
+  const q = ($("#invSearch").value || "").trim().toLowerCase();
+  const rows = invProducts.filter(x => !q || String(x.name || "").toLowerCase().includes(q) || String(x.sku || "").toLowerCase().includes(q));
+  const totalValue = invProducts.reduce((t, x) => t + Number(x.stock || 0) * Number(x.cost_price || 0), 0);
+  const totalUnits = invProducts.reduce((t, x) => t + Number(x.stock || 0), 0);
+  const low = invProducts.filter(x => Number(x.stock || 0) <= 3).length;
+  $("#invTotals").textContent = `Total stock value at cost: ${money(totalValue)} · ${totalUnits} units · ${low} low-stock product(s)`;
+  $("#invRows").innerHTML = rows.length ? rows.map(x => {
+    const stock = Number(x.stock || 0), cost = Number(x.cost_price || 0);
+    return `<tr class="${stock <= 3 ? "low-stock" : ""}">
+      <td><b>${esc(x.name)}</b>${x.category ? `<br><small style="color:var(--muted)">${esc(x.category)}</small>` : ""}</td>
+      <td>${esc(x.sku || "—")}</td>
+      <td class="${stock < 0 ? "stock-neg" : ""}"><b>${stock}</b>${stock <= 3 ? ' <span class="tag tag-pending">Low</span>' : ""}</td>
+      <td>${cost ? money(cost) : "—"}</td><td>${money(x.price)}</td>
+      <td><b>${money(stock * cost)}</b></td>
+      <td>${x.warranty_months ? esc(x.warranty_months) + " months" : "—"}</td>
+      <td>${isAgent() ? '<small style="color:var(--muted)">View only</small>' : `<div class="adjust-cell">
+        <input type="number" step="1" placeholder="+/-" data-adj-qty="${x.id}" aria-label="Adjust quantity">
+        <select data-adj-reason="${x.id}" aria-label="Adjust reason">
+          <option>Manual adjustment</option><option>Damaged</option><option>Lost</option>
+          <option>Found / recount</option><option>Supplier return</option><option>Other</option></select>
+        <button type="button" class="btn btn-ghost" data-adj-btn="${x.id}">Apply</button></div>`}</td></tr>`;
+  }).join("") : `<tr><td colspan="8" style="color:var(--muted)">No products match.</td></tr>`;
+  $("#invRows").querySelectorAll("[data-adj-btn]").forEach(b => b.onclick = async () => {
+    if (isAgent()) { toast("Agents have view-only inventory access.", true); return; }
+    const prod = invProducts.find(x => String(x.id) === b.dataset.adjBtn); if (!prod) return;
+    const qty = Number(document.querySelector(`[data-adj-qty="${prod.id}"]`)?.value);
+    const reason = document.querySelector(`[data-adj-reason="${prod.id}"]`)?.value || "Manual adjustment";
+    if (!qty || !Number.isInteger(qty)) { toast("Enter a whole number like 5 or -2.", true); return; }
+    if (!await confirmDialog(`Adjust stock of "${prod.name}" by ${qty > 0 ? "+" : ""}${qty} (${reason})? New stock: ${Number(prod.stock || 0) + qty}`)) return;
+    const next = Number(prod.stock || 0) + qty;
+    const { error } = await db.from("products").update({ stock: next }).eq("id", prod.id);
+    if (error) { toast("Stock adjust failed: " + error.message, true); return; }
+    prod.stock = next;
+    await writeStockLedger(prod.id, prod.name, qty, reason, "Manual · " + (user.email || ""));
+    toast(`Stock updated: ${prod.name} → ${next}`);
+    renderInventory();
+    loadStockLedger();
+  });
+}
+async function loadStockLedger() {
+  const wrap = $("#invLedger");
+  const { data, error } = await db.from("stock_ledger").select("*")
+    .order("created_at", { ascending: false }).limit(30);
+  if (error) { wrap.innerHTML = `<p style="color:var(--muted);margin:0">Stock ledger not available yet: ${esc(error.message)}</p>`; return; }
+  const rows = data || [];
+  wrap.innerHTML = rows.length ? rows.map(l => `<div class="kv">
+      <span class="k">${esc(fmtDate(l.created_at).full)} · ${esc(l.product_name || "—")}${l.reason ? " · " + esc(l.reason) : ""}${l.reference ? " · " + esc(l.reference) : ""}</span>
+      <span class="v" style="color:${Number(l.change_qty) < 0 ? "var(--red)" : "var(--green-dark)"}">${Number(l.change_qty) > 0 ? "+" : ""}${esc(l.change_qty)}</span></div>`).join("")
+    : `<p style="color:var(--muted);margin:0">No stock movements recorded yet.</p>`;
+}
+$("#invReloadBtn").onclick = loadInventory;
+$("#invSearch").addEventListener("input", renderInventory);
+
+/* ----- Purchases & Suppliers ----- */
+async function loadPurchases() {
+  $("#purSub").textContent = "Loading…";
+  const [supRes, purRes] = await Promise.all([
+    db.from("suppliers").select("*").order("name"),
+    db.from("purchases").select("*").order("purchase_date", { ascending: false }).order("created_at", { ascending: false }).limit(500),
+  ]);
+  if (supRes.error || purRes.error) {
+    const msg = (supRes.error || purRes.error).message;
+    $("#purSub").textContent = "Not available yet: " + msg;
+    $("#supplierRows").innerHTML = `<tr><td colspan="6" style="color:var(--muted)">${esc(msg)}</td></tr>`;
+    $("#purchaseRows").innerHTML = `<tr><td colspan="10" style="color:var(--muted)">${esc(msg)}</td></tr>`;
+    return;
+  }
+  supplierList = supRes.data || [];
+  purchaseList = purRes.data || [];
+  try { await fetchAllProducts(); } catch (_) { /* product list optional here */ }
+  if (!$("#purDate").value) $("#purDate").value = todayStr();
+  renderSuppliers();
+  renderPurchaseFormOptions();
+  renderPurchases();
+  const totalDue = purchaseList.reduce((t, x) => t + Math.max(0, Number(x.total_cost || 0) - Number(x.paid || 0)), 0);
+  $("#purSub").textContent = `${supplierList.length} suppliers · ${purchaseList.length} purchases · Total supplier due ${money(totalDue)}`;
+}
+function renderSuppliers() {
+  $("#supplierRows").innerHTML = supplierList.length ? supplierList.map(sp => {
+    const mine = purchaseList.filter(x => String(x.supplier_id) === String(sp.id));
+    const total = mine.reduce((t, x) => t + Number(x.total_cost || 0), 0);
+    const due = mine.reduce((t, x) => t + Math.max(0, Number(x.total_cost || 0) - Number(x.paid || 0)), 0);
+    return `<tr><td><b>${esc(sp.name)}</b></td><td>${esc(sp.phone || "—")}</td><td>${esc(sp.address || "—")}</td>
+      <td>${money(total)}</td><td><b style="color:${due > 0 ? "var(--red)" : "inherit"}">${money(due)}</b></td>
+      <td style="white-space:nowrap">${isAgent() ? "" : `<button type="button" class="btn btn-ghost" data-sup-edit="${sp.id}">Edit</button>
+        <button type="button" class="btn btn-ghost" data-sup-del="${sp.id}">Delete</button>`}</td></tr>`;
+  }).join("") : `<tr><td colspan="6" style="color:var(--muted)">No suppliers yet — add one above.</td></tr>`;
+  $("#supplierRows").querySelectorAll("[data-sup-edit]").forEach(b => b.onclick = () => {
+    const sp = supplierList.find(x => String(x.id) === b.dataset.supEdit); if (!sp) return;
+    editingSupplierId = sp.id;
+    $("#supplierFormTitle").textContent = `Edit Supplier — ${sp.name}`;
+    $("#supName").value = sp.name || ""; $("#supPhone").value = sp.phone || ""; $("#supAddress").value = sp.address || "";
+    $("#supplierCancelEdit").classList.remove("hidden");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  $("#supplierRows").querySelectorAll("[data-sup-del]").forEach(b => b.onclick = async () => {
+    const sp = supplierList.find(x => String(x.id) === b.dataset.supDel); if (!sp) return;
+    if (purchaseList.some(x => String(x.supplier_id) === String(sp.id))) {
+      toast("This supplier has purchase entries — delete those first.", true); return;
+    }
+    if (!await confirmDialog(`Delete supplier "${sp.name}"?`)) return;
+    const { error } = await db.from("suppliers").delete().eq("id", sp.id);
+    if (error) { toast("Supplier delete failed: " + error.message, true); return; }
+    toast(`Supplier ${sp.name} deleted.`);
+    loadPurchases();
+  });
+}
+function resetSupplierForm() {
+  editingSupplierId = null;
+  $("#supplierFormTitle").textContent = "Add Supplier";
+  ["supName", "supPhone", "supAddress"].forEach(id => $("#" + id).value = "");
+  $("#supplierCancelEdit").classList.add("hidden");
+}
+$("#supplierCancelEdit").onclick = resetSupplierForm;
+$("#supplierSaveBtn").onclick = async () => {
+  if (isAgent()) { toast("Agents cannot edit suppliers.", true); return; }
+  const payload = { name: $("#supName").value.trim(), phone: $("#supPhone").value.trim() || null,
+    address: $("#supAddress").value.trim() || null };
+  if (!payload.name) { toast("Supplier name is required.", true); return; }
+  const { error } = editingSupplierId
+    ? await db.from("suppliers").update(payload).eq("id", editingSupplierId)
+    : await db.from("suppliers").insert(payload);
+  if (error) { toast("Supplier save failed: " + error.message, true); return; }
+  toast(`Supplier ${payload.name} saved.`);
+  resetSupplierForm();
+  loadPurchases();
+};
+function renderPurchaseFormOptions() {
+  const supSel = $("#purSupplier"), curSup = supSel.value;
+  supSel.innerHTML = `<option value="">Select supplier</option>` +
+    supplierList.map(sp => `<option value="${sp.id}">${esc(sp.name)}${sp.phone ? " · " + esc(sp.phone) : ""}</option>`).join("");
+  supSel.value = curSup;
+  renderPurchaseProductOptions();
+}
+function renderPurchaseProductOptions() {
+  const q = ($("#purProductSearch").value || "").trim().toLowerCase();
+  const sel = $("#purProduct"), cur = sel.value;
+  const rows = invProducts.filter(x => !q || String(x.name || "").toLowerCase().includes(q) || String(x.sku || "").toLowerCase().includes(q));
+  sel.innerHTML = `<option value="">Select product</option>` + rows.map(x =>
+    `<option value="${x.id}">${esc(x.name)}${x.sku ? " (" + esc(x.sku) + ")" : ""} · Stock ${Number(x.stock || 0)}${x.cost_price ? " · Cost " + money(x.cost_price) : ""}</option>`).join("");
+  if (rows.some(x => String(x.id) === cur)) sel.value = cur;
+}
+$("#purProductSearch").addEventListener("input", renderPurchaseProductOptions);
+function purPreview() {
+  const qty = Number($("#purQty").value) || 0, unit = Number($("#purUnitCost").value) || 0;
+  const paid = Number($("#purPaid").value) || 0, total = qty * unit;
+  $("#purTotalPreview").textContent = total
+    ? `Total cost: ${money(total)} · Paid now: ${money(paid)} · Due: ${money(Math.max(0, total - paid))}` : "";
+}
+["purQty", "purUnitCost", "purPaid"].forEach(id => $("#" + id).addEventListener("input", purPreview));
+$("#purSaveBtn").onclick = async () => {
+  if (isAgent()) { toast("Agents cannot add purchases.", true); return; }
+  const supplierId = $("#purSupplier").value, productId = $("#purProduct").value;
+  const qty = Number($("#purQty").value) || 0, unit = Number($("#purUnitCost").value) || 0;
+  const paid = Math.min(Number($("#purPaid").value) || 0, qty * unit);
+  const prod = invProducts.find(x => String(x.id) === String(productId));
+  if (!supplierId || !prod || qty < 1 || unit < 0) { toast("Select supplier and product, with quantity at least 1.", true); return; }
+  const btn = $("#purSaveBtn"); btn.disabled = true;
+  try {
+    const total = qty * unit;
+    const { data: saved, error } = await db.from("purchases").insert({
+      supplier_id: supplierId, product_id: prod.id, product_name: prod.name, sku: prod.sku || null,
+      quantity: qty, unit_cost: unit, total_cost: total, paid,
+      purchase_date: $("#purDate").value || todayStr(), note: $("#purNote").value.trim() || null,
+    }).select().single();
+    if (error) throw error;
+    const oldStock = Number(prod.stock || 0), oldCost = Number(prod.cost_price || 0);
+    const newStock = oldStock + qty;
+    // Weighted-average cost when there is existing valued stock; otherwise the new unit cost.
+    const newCost = oldStock > 0 && oldCost > 0
+      ? Math.round(((oldStock * oldCost + qty * unit) / newStock) * 100) / 100 : unit;
+    let { error: pErr } = await db.from("products").update({ stock: newStock, cost_price: newCost }).eq("id", prod.id);
+    if (pErr && /cost_price|column/i.test(pErr.message))
+      ({ error: pErr } = await db.from("products").update({ stock: newStock }).eq("id", prod.id));
+    if (pErr) throw new Error("Purchase saved but stock update failed: " + pErr.message);
+    prod.stock = newStock; prod.cost_price = newCost;
+    const sup = supplierList.find(x => String(x.id) === String(supplierId));
+    await writeStockLedger(prod.id, prod.name, qty, "Purchase", (sup?.name || "Supplier") + " · " + money(total));
+    toast(`Purchase saved: ${prod.name} +${qty} stock, cost ${money(newCost)}.`);
+    ["purQty", "purUnitCost", "purPaid", "purNote"].forEach(id => $("#" + id).value = id === "purQty" ? "1" : "");
+    purPreview();
+    loadPurchases();
+  } catch (e) { toast("Purchase save failed: " + e.message, true); }
+  btn.disabled = false;
+};
+function renderPurchases() {
+  const supName = id => supplierList.find(x => String(x.id) === String(id))?.name || "—";
+  $("#purchaseRows").innerHTML = purchaseList.length ? purchaseList.map(x => {
+    const due = Math.max(0, Number(x.total_cost || 0) - Number(x.paid || 0));
+    return `<tr><td>${esc(x.purchase_date ? fmtDate(x.purchase_date).date : "—")}</td>
+      <td><b>${esc(supName(x.supplier_id))}</b></td>
+      <td>${esc(x.product_name || "—")}${x.sku ? `<br><small style="color:var(--muted)">${esc(x.sku)}</small>` : ""}</td>
+      <td>${esc(x.quantity)}</td><td>${money(x.unit_cost)}</td><td><b>${money(x.total_cost)}</b></td>
+      <td>${money(x.paid)}</td><td><b style="color:${due > 0 ? "var(--red)" : "inherit"}">${money(due)}</b></td>
+      <td>${esc(x.note || "—")}</td>
+      <td style="white-space:nowrap">${due > 0 && !isAgent() ? `<button type="button" class="btn btn-ghost" data-pur-pay="${x.id}">Mark Paid</button>` : ""}</td></tr>`;
+  }).join("") : `<tr><td colspan="10" style="color:var(--muted)">No purchases yet.</td></tr>`;
+  $("#purchaseRows").querySelectorAll("[data-pur-pay]").forEach(b => b.onclick = async () => {
+    if (isAgent()) { toast("Agents cannot mark purchases paid.", true); return; }
+    const x = purchaseList.find(r => String(r.id) === b.dataset.purPay); if (!x) return;
+    const due = Math.max(0, Number(x.total_cost || 0) - Number(x.paid || 0));
+    const input = prompt(`Payment amount for ${x.product_name || "purchase"} (due ${money(due)}):`, due);
+    if (input == null) return;
+    const amt = Number(input);
+    if (!amt || amt <= 0) { toast("Enter a valid payment amount.", true); return; }
+    const newPaid = Math.min(Number(x.total_cost || 0), Number(x.paid || 0) + amt);
+    const { error } = await db.from("purchases").update({ paid: newPaid }).eq("id", x.id);
+    if (error) { toast("Payment update failed: " + error.message, true); return; }
+    toast(`Paid updated: ${money(newPaid)} / ${money(x.total_cost)}.`);
+    loadPurchases();
+  });
+}
+$("#purReloadBtn").onclick = loadPurchases;
+
+/* ----- Warranty ----- */
+async function loadWarranty() {
+  if (!$("#warReceived").value) $("#warReceived").value = todayStr();
+  const { data, error } = await db.from("warranty_claims").select("*")
+    .order("received_date", { ascending: false }).order("created_at", { ascending: false }).limit(500);
+  if (error) {
+    $("#warSub").textContent = "Not available yet: " + error.message;
+    $("#warRows").innerHTML = `<tr><td colspan="7" style="color:var(--muted)">${esc(error.message)}</td></tr>`;
+    return;
+  }
+  claimList = data || [];
+  const open = claimList.filter(c => ["Received", "In Service", "Ready"].includes(c.status)).length;
+  $("#warSub").textContent = `${claimList.length} claims · ${open} open`;
+  renderClaims();
+}
+function warTag(status) {
+  const cls = { "Received": "tag-pending", "In Service": "tag-processing", "Ready": "tag-confirmed",
+    "Delivered": "tag-delivered", "Rejected": "tag-cancelled" }[status] || "tag-pending";
+  return `<span class="tag ${cls}">${esc(status || "Received")}</span>`;
+}
+function renderClaims() {
+  const q = ($("#warSearch").value || "").trim().toLowerCase();
+  const rows = claimList.filter(c => !q || [c.customer_name, c.phone, c.product_name, c.serial, c.issue]
+    .some(v => String(v || "").toLowerCase().includes(q)));
+  $("#warRows").innerHTML = rows.length ? rows.map(c => `<tr>
+    <td>${esc(c.received_date ? fmtDate(c.received_date).date : (c.created_at ? fmtDate(c.created_at).date : "—"))}</td>
+    <td><b>${esc(c.customer_name || "—")}</b><br><small style="color:var(--muted)">${esc(c.phone || "")}</small></td>
+    <td>${esc(c.product_name || "—")}${c.serial ? `<br><small style="color:var(--muted)">Serial: ${esc(c.serial)}</small>` : ""}</td>
+    <td>${esc(c.issue || "—")}</td>
+    <td>${warTag(c.status)}<br><select data-war-status="${c.id}" aria-label="Claim status" style="margin-top:6px">
+      ${WARRANTY_STATUSES.map(st => `<option ${st === c.status ? "selected" : ""}>${st}</option>`).join("")}</select></td>
+    <td>${esc(c.resolved_date ? fmtDate(c.resolved_date).date : "—")}</td>
+    <td><button type="button" class="btn btn-ghost" data-war-save="${c.id}">Update</button></td></tr>`).join("")
+    : `<tr><td colspan="7" style="color:var(--muted)">No warranty claims match.</td></tr>`;
+  $("#warRows").querySelectorAll("[data-war-save]").forEach(b => b.onclick = async () => {
+    const c = claimList.find(x => String(x.id) === b.dataset.warSave); if (!c) return;
+    const status = document.querySelector(`[data-war-status="${c.id}"]`)?.value || c.status;
+    const patch = { status,
+      resolved_date: ["Delivered", "Rejected"].includes(status) ? (c.resolved_date || todayStr()) : null };
+    const { error } = await db.from("warranty_claims").update(patch).eq("id", c.id);
+    if (error) { toast("Claim update failed: " + error.message, true); return; }
+    toast(`Claim updated to ${status}.`);
+    loadWarranty();
+  });
+}
+$("#warSearch").addEventListener("input", renderClaims);
+$("#warReloadBtn").onclick = loadWarranty;
+function fillWarrantyFromOrder(o) {
+  const first = itemsOf(o)[0] || {};
+  $("#warOrderId").value = o.id || "";
+  $("#warCustomer").value = o.customer_name || "";
+  $("#warPhone").value = o.phone || "";
+  $("#warProduct").value = itemsOf(o).length ? itemName(first) : "";
+  $("#warSerial").value = first.serial || o.serial_code || "";
+  $("#warOrderResults").innerHTML = `<p class="form-msg">Autofilled from order <b>${esc(o.order_number)}</b> · ${esc(fmtDate(o.created_at).date)} · ${esc(STATUS_LABEL[o.status] || o.status)}</p>`;
+}
+$("#warOrderFindBtn").onclick = async () => {
+  const q = $("#warOrderSearch").value.trim();
+  if (!q) { toast("Enter a phone number or order number.", true); return; }
+  const { data, error } = await db.from("orders").select(erpColsOk ? ERP_COLS : BASE_COLS)
+    .or(`phone.ilike.%${q}%,order_number.ilike.%${q}%`)
+    .order("created_at", { ascending: false }).limit(10);
+  if (error) { toast("Order search failed: " + error.message, true); return; }
+  const rows = (data || []).filter(o => !o.deleted_at);
+  if (!rows.length) { $("#warOrderResults").innerHTML = `<p class="form-msg">No order found for “${esc(q)}”.</p>`; return; }
+  if (rows.length === 1) { fillWarrantyFromOrder(rows[0]); return; }
+  $("#warOrderResults").innerHTML = rows.map(o => `<div class="kv">
+    <span class="k"><b>${esc(o.order_number)}</b> · ${esc(o.customer_name || "")} · ${esc(o.phone || "")} · ${esc(fmtDate(o.created_at).date)}</span>
+    <span class="v"><button type="button" class="btn btn-ghost" data-war-pick="${o.id}">Use this order</button></span></div>`).join("");
+  $("#warOrderResults").querySelectorAll("[data-war-pick]").forEach(b => b.onclick = () =>
+    fillWarrantyFromOrder(rows.find(o => String(o.id) === b.dataset.warPick)));
+};
+$("#warSaveBtn").onclick = async () => {
+  const payload = {
+    order_id: $("#warOrderId").value || null,
+    customer_name: $("#warCustomer").value.trim(), phone: $("#warPhone").value.trim(),
+    product_name: $("#warProduct").value.trim(), serial: $("#warSerial").value.trim() || null,
+    issue: $("#warIssue").value.trim(), status: $("#warStatus").value,
+    received_date: $("#warReceived").value || todayStr(),
+    resolved_date: ["Delivered", "Rejected"].includes($("#warStatus").value) ? todayStr() : null,
+  };
+  if (!payload.customer_name || !payload.phone || !payload.product_name || !payload.issue) {
+    toast("Customer, phone, product and issue are required.", true); return;
+  }
+  const { error } = await db.from("warranty_claims").insert(payload);
+  if (error) { toast("Claim save failed: " + error.message, true); return; }
+  toast("Warranty claim saved.");
+  ["warOrderId", "warCustomer", "warPhone", "warProduct", "warSerial", "warIssue", "warOrderSearch"]
+    .forEach(id => $("#" + id).value = "");
+  $("#warOrderResults").innerHTML = "";
+  $("#warStatus").value = "Received"; $("#warReceived").value = todayStr();
+  loadWarranty();
+};
+$("#warSerialBtn").onclick = async () => {
+  const q = $("#warSerialSearch").value.trim().toLowerCase();
+  const wrap = $("#warSerialResults");
+  if (!q) { toast("Enter a serial, phone or order number.", true); return; }
+  wrap.innerHTML = `<p class="form-msg">Searching…</p>`;
+  const [{ data: ords }, { data: claims }] = await Promise.all([
+    db.from("orders").select(erpColsOk ? ERP_COLS : BASE_COLS).order("created_at", { ascending: false }).limit(1000),
+    db.from("warranty_claims").select("*").order("created_at", { ascending: false }).limit(500),
+  ]);
+  const orderHits = [];
+  for (const o of (ords || []).filter(o => !o.deleted_at)) {
+    const inOrder = [o.order_number, o.phone, o.customer_name, o.serial_code]
+      .some(v => String(v || "").toLowerCase().includes(q));
+    const itemHits = itemsOf(o).filter(x => [x.serial, itemName(x), x.code, x.product_code]
+      .some(v => String(v || "").toLowerCase().includes(q)));
+    if (inOrder || itemHits.length) orderHits.push({ o, itemHits });
+  }
+  const claimHits = (claims || []).filter(c => [c.serial, c.phone, c.customer_name, c.product_name]
+    .some(v => String(v || "").toLowerCase().includes(q)));
+  wrap.innerHTML =
+    (orderHits.length ? `<h4 style="margin:8px 0">Orders</h4>` + orderHits.slice(0, 20).map(({ o, itemHits }) =>
+      `<div class="kv"><span class="k"><a href="#" data-war-order="${o.id}"><b>${esc(o.order_number)}</b></a> · ${esc(o.customer_name || "")} · ${esc(o.phone || "")} · ${esc(fmtDate(o.created_at).date)} · ${esc(STATUS_LABEL[o.status] || o.status)}</span>
+       <span class="v">${itemHits.map(x => esc(itemName(x)) + (x.serial ? " · Serial " + esc(x.serial) : "")).join("<br>") || esc(o.serial_code || "")}</span></div>`).join("")
+      : `<p class="form-msg">No matching orders.</p>`) +
+    (claimHits.length ? `<h4 style="margin:14px 0 8px">Warranty claims</h4>` + claimHits.slice(0, 20).map(c =>
+      `<div class="kv"><span class="k">${esc(c.customer_name || "")} · ${esc(c.phone || "")} · ${esc(c.product_name || "")}${c.serial ? " · Serial " + esc(c.serial) : ""}</span>
+       <span class="v">${warTag(c.status)}</span></div>`).join("")
+      : `<p class="form-msg">No matching warranty claims.</p>`);
+  wrap.querySelectorAll("[data-war-order]").forEach(a =>
+    a.addEventListener("click", e => { e.preventDefault(); openDetail(a.dataset.warOrder); }));
+};
+$("#warrantyClaimBtn").onclick = () => {
+  if (!currentOrder) return;
+  document.querySelectorAll("[data-nav]").forEach(x => x.classList.toggle("active", x.dataset.nav === "warranty"));
+  showView("warranty");
+  loadWarranty();
+  fillWarrantyFromOrder(currentOrder);
+  $("#warIssue").focus();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
 
 roleCheck();

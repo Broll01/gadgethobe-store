@@ -239,6 +239,8 @@ body.print-label #invoiceArea{display:none}body.print-invoice #labelArea{display
 table.simple{width:100%;border-collapse:collapse;min-width:760px}
 table.simple th{text-align:left;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);padding:11px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
 table.simple td{padding:12px;border-bottom:1px solid #eef2f6;vertical-align:top}
+tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
+.adjust-cell{display:flex;gap:6px;align-items:center}.adjust-cell input{width:70px}.adjust-cell select{max-width:130px}
 .role-tag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:var(--green-soft);color:var(--green-dark);font-size:10.5px;font-weight:800;text-transform:capitalize}
 @media(max-width:1250px){.filter-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:1100px){.filter-grid{grid-template-columns:repeat(2,1fr)}.status-row{flex-direction:column;align-items:stretch}.filter-actions{justify-content:flex-end}.detail-grid{grid-template-columns:1fr}.summary-strip{grid-template-columns:repeat(2,1fr)}.summary-strip .cell{border-bottom:1px solid var(--line)}}
@@ -287,6 +289,10 @@ table.simple td{padding:12px;border-bottom:1px solid #eef2f6;vertical-align:top}
       <a href="#" data-nav="dashboard">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
         Dashboard</a>
+      <div class="nav-label">Inventory</div>
+      <a href="#" data-nav="inventory">📦 Inventory</a>
+      <a href="#" data-nav="purchases">🧾 Purchases &amp; Suppliers</a>
+      <a href="#" data-nav="warranty">🛡️ Warranty Claims</a>
       <div class="nav-label">Team</div>
       <a href="#" data-nav="staff">🧑‍💼 Sales Staff List</a>
       <a href="#" data-nav="coupons">🎟️ Coupons</a>
@@ -422,6 +428,109 @@ table.simple td{padding:12px;border-bottom:1px solid #eef2f6;vertical-align:top}
           <tbody id="pendingRows"></tbody></table></div></div>
       </section>
 
+
+      <section id="inventoryView" class="hidden">
+        <nav class="breadcrumb"><span>Home</span><span class="sep">/</span><b>Inventory</b></nav>
+        <div class="page-head"><h2>Inventory</h2><span class="sub" id="invSub">Loading…</span>
+          <div style="margin-left:auto"><button type="button" class="btn btn-primary" id="invReloadBtn">Reload &#10227;</button></div></div>
+        <div class="card card-pad" style="margin-bottom:20px">
+          <div class="field" style="margin:0"><label for="invSearch">Search product / SKU</label>
+          <input id="invSearch" type="search" placeholder="Type product name or SKU…"></div>
+          <p class="form-msg" id="invTotals" style="margin-top:10px"></p>
+        </div>
+        <div class="card table-card" style="margin-bottom:20px"><div class="table-scroll">
+          <table class="simple" aria-label="Inventory"><thead><tr><th>Product</th><th>SKU</th><th>Stock</th><th>Cost Price</th><th>Selling Price</th><th>Stock Value (cost)</th><th>Warranty</th><th>Adjust Stock</th></tr></thead>
+          <tbody id="invRows"></tbody></table></div></div>
+        <div class="card card-pad">
+          <h3 class="card-title"><span class="ico">📒</span>Recent Stock Ledger</h3>
+          <div id="invLedger"><p style="color:var(--muted);margin:0">Loading…</p></div>
+        </div>
+      </section>
+
+      <section id="purchasesView" class="hidden">
+        <nav class="breadcrumb"><span>Home</span><span class="sep">/</span><b>Purchases &amp; Suppliers</b></nav>
+        <div class="page-head"><h2>Purchases &amp; Suppliers</h2><span class="sub" id="purSub"></span>
+          <div style="margin-left:auto"><button type="button" class="btn btn-primary" id="purReloadBtn">Reload &#10227;</button></div></div>
+
+        <div class="card card-pad agent-hide" style="margin-bottom:20px">
+          <h3 class="card-title"><span class="ico">🏭</span><span id="supplierFormTitle">Add Supplier</span></h3>
+          <div class="form-grid">
+            <div class="field"><label for="supName">Supplier Name *</label><input id="supName" placeholder="Supplier / shop name"></div>
+            <div class="field"><label for="supPhone">Phone</label><input id="supPhone" placeholder="01XXXXXXXXX"></div>
+            <div class="field wide"><label for="supAddress">Address</label><input id="supAddress" placeholder="Supplier address"></div>
+          </div>
+          <div style="display:flex;gap:10px;justify-content:flex-end">
+            <button class="btn btn-ghost hidden" id="supplierCancelEdit" type="button">Cancel edit</button>
+            <button class="btn btn-primary" id="supplierSaveBtn" type="button">Save Supplier</button></div>
+        </div>
+        <div class="card table-card" style="margin-bottom:20px"><div class="table-scroll">
+          <table class="simple" aria-label="Suppliers"><thead><tr><th>Supplier</th><th>Phone</th><th>Address</th><th>Total Purchased</th><th>Due</th><th>Action</th></tr></thead>
+          <tbody id="supplierRows"></tbody></table></div></div>
+
+        <div class="card card-pad agent-hide" style="margin-bottom:20px">
+          <h3 class="card-title"><span class="ico">🧾</span>New Purchase Entry</h3>
+          <div class="form-grid">
+            <div class="field"><label for="purSupplier">Supplier *</label><select id="purSupplier"><option value="">Select supplier</option></select></div>
+            <div class="field"><label for="purProductSearch">Search Product</label><input id="purProductSearch" type="search" placeholder="Filter product list below…"></div>
+            <div class="field wide"><label for="purProduct">Product *</label><select id="purProduct"><option value="">Select product</option></select></div>
+            <div class="field"><label for="purQty">Quantity *</label><input id="purQty" type="number" min="1" value="1"></div>
+            <div class="field"><label for="purUnitCost">Unit Cost (৳) *</label><input id="purUnitCost" type="number" min="0" placeholder="0"></div>
+            <div class="field"><label for="purPaid">Paid Now (৳)</label><input id="purPaid" type="number" min="0" placeholder="0"></div>
+            <div class="field"><label for="purDate">Purchase Date</label><input id="purDate" type="date"></div>
+            <div class="field wide"><label for="purNote">Note</label><input id="purNote" placeholder="Invoice no. / note (optional)"></div>
+          </div>
+          <p class="form-msg" id="purTotalPreview" style="margin:4px 0 12px"></p>
+          <div style="text-align:right"><button class="btn btn-primary" id="purSaveBtn" type="button">Save Purchase &amp; Add Stock</button></div>
+        </div>
+        <div class="card table-card"><div class="table-scroll">
+          <table class="simple" aria-label="Purchases"><thead><tr><th>Date</th><th>Supplier</th><th>Product</th><th>Qty</th><th>Unit Cost</th><th>Total</th><th>Paid</th><th>Due</th><th>Note</th><th>Action</th></tr></thead>
+          <tbody id="purchaseRows"></tbody></table></div></div>
+      </section>
+
+      <section id="warrantyView" class="hidden">
+        <nav class="breadcrumb"><span>Home</span><span class="sep">/</span><b>Warranty Claims</b></nav>
+        <div class="page-head"><h2>Warranty Claims</h2><span class="sub" id="warSub"></span>
+          <div style="margin-left:auto"><button type="button" class="btn btn-primary" id="warReloadBtn">Reload &#10227;</button></div></div>
+
+        <div class="card card-pad" style="margin-bottom:20px">
+          <h3 class="card-title"><span class="ico">🔎</span>Serial Registry Search</h3>
+          <div class="form-grid">
+            <div class="field wide"><label for="warSerialSearch">Serial / IMEI / phone / order no.</label>
+              <input id="warSerialSearch" type="search" placeholder="Search across orders and warranty claims…"></div>
+          </div>
+          <div style="text-align:right;margin-bottom:10px"><button class="btn btn-ghost" id="warSerialBtn" type="button">Search Registry</button></div>
+          <div id="warSerialResults"></div>
+        </div>
+
+        <div class="card card-pad" style="margin-bottom:20px">
+          <h3 class="card-title"><span class="ico">🛡️</span>Add Warranty Claim</h3>
+          <div class="form-grid">
+            <div class="field"><label for="warOrderSearch">Find Order (phone / order no.)</label>
+              <input id="warOrderSearch" type="search" placeholder="01XXXXXXXXX or GH…"></div>
+            <div class="field"><label>&nbsp;</label><button class="btn btn-ghost" id="warOrderFindBtn" type="button">Find &amp; Autofill</button></div>
+            <div class="field wide" id="warOrderResultsWrap"><div id="warOrderResults"></div></div>
+            <div class="field"><label for="warCustomer">Customer Name *</label><input id="warCustomer" placeholder="Customer name"></div>
+            <div class="field"><label for="warPhone">Phone *</label><input id="warPhone" placeholder="01XXXXXXXXX"></div>
+            <div class="field"><label for="warProduct">Product *</label><input id="warProduct" placeholder="Product name"></div>
+            <div class="field"><label for="warSerial">Serial / IMEI</label><input id="warSerial" placeholder="Serial number"></div>
+            <div class="field wide"><label for="warIssue">Issue *</label><textarea id="warIssue" rows="2" placeholder="What is the problem?"></textarea></div>
+            <div class="field"><label for="warStatus">Status</label><select id="warStatus">
+              <option>Received</option><option>In Service</option><option>Ready</option><option>Delivered</option><option>Rejected</option></select></div>
+            <div class="field"><label for="warReceived">Received Date</label><input id="warReceived" type="date"></div>
+          </div>
+          <input type="hidden" id="warOrderId">
+          <div style="text-align:right"><button class="btn btn-primary" id="warSaveBtn" type="button">Save Claim</button></div>
+        </div>
+
+        <div class="card card-pad" style="margin-bottom:20px">
+          <div class="field" style="margin:0"><label for="warSearch">Search claims (customer / phone / product / serial)</label>
+          <input id="warSearch" type="search" placeholder="Type to filter claims…"></div>
+        </div>
+        <div class="card table-card"><div class="table-scroll">
+          <table class="simple" aria-label="Warranty claims"><thead><tr><th>Received</th><th>Customer</th><th>Product / Serial</th><th>Issue</th><th>Status</th><th>Resolved</th><th>Action</th></tr></thead>
+          <tbody id="warRows"></tbody></table></div></div>
+      </section>
+
       <section id="listView">
         <nav class="breadcrumb" aria-label="Breadcrumb"><span>Home</span><span class="sep">/</span><b>Order List</b></nav>
 
@@ -524,6 +633,7 @@ table.simple td{padding:12px;border-bottom:1px solid #eef2f6;vertical-align:top}
           <h2 id="detailTitle">Order Details</h2>
           <div style="margin-left:auto;display:flex;gap:10px;flex-wrap:wrap">
             <span id="detailContactActions" style="display:inline-flex;gap:8px;flex-wrap:wrap"></span>
+            <button class="btn btn-ghost" id="warrantyClaimBtn" type="button">Warranty Claim</button>
             <button class="btn btn-ghost" id="cloneOrderBtn" type="button">Clone Order</button>
             <button class="btn btn-danger" id="deleteOrderBtn" type="button">Delete Order</button>
             <button class="btn btn-ghost" id="viewOrderBtn" type="button">View Order</button>
@@ -953,6 +1063,6 @@ table.simple td{padding:12px;border-bottom:1px solid #eef2f6;vertical-align:top}
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="/config.js"></script>
-<script type="module" src="/erp.js?v=20261216n"></script>
+<script type="module" src="/erp.js?v=20261216o"></script>
 </body>
 </html>

@@ -134,3 +134,88 @@ alter table public.orders add column if not exists discount_type text default 'F
 alter table public.orders add column if not exists deleted_at timestamptz;
 alter table public.orders add column if not exists stock_applied boolean default false;
 notify pgrst, 'reload schema';
+
+-- Phase 2: Inventory / Purchase / Warranty ----------------------------------
+alter table public.products add column if not exists cost_price numeric default 0;
+alter table public.products add column if not exists warranty_months int;
+
+create table if not exists public.suppliers (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  phone text,
+  address text,
+  created_at timestamptz default now()
+);
+create table if not exists public.purchases (
+  id uuid primary key default gen_random_uuid(),
+  supplier_id uuid references public.suppliers(id) on delete set null,
+  product_id uuid,
+  product_name text,
+  sku text,
+  quantity int not null default 1,
+  unit_cost numeric default 0,
+  total_cost numeric default 0,
+  paid numeric default 0,
+  purchase_date date default current_date,
+  note text,
+  created_at timestamptz default now()
+);
+create table if not exists public.stock_ledger (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid,
+  product_name text,
+  change_qty int not null,
+  reason text,
+  reference text,
+  created_at timestamptz default now()
+);
+create table if not exists public.warranty_claims (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid references public.orders(id) on delete set null,
+  customer_name text,
+  phone text,
+  product_name text,
+  serial text,
+  issue text,
+  status text default 'Received',
+  received_date date default current_date,
+  resolved_date date,
+  created_at timestamptz default now()
+);
+create index if not exists purchases_supplier_idx on public.purchases (supplier_id, purchase_date desc);
+create index if not exists stock_ledger_product_idx on public.stock_ledger (product_id, created_at desc);
+create index if not exists warranty_claims_serial_idx on public.warranty_claims (serial);
+create index if not exists warranty_claims_phone_idx on public.warranty_claims (phone);
+
+alter table public.suppliers enable row level security;
+alter table public.purchases enable row level security;
+alter table public.stock_ledger enable row level security;
+alter table public.warranty_claims enable row level security;
+grant select, insert, update, delete on public.suppliers, public.purchases, public.stock_ledger, public.warranty_claims to authenticated;
+revoke select, insert, update, delete on public.suppliers, public.purchases, public.stock_ledger, public.warranty_claims from anon;
+
+-- Inventory/warranty: all ERP roles. Purchases/suppliers: supervisor+admin write.
+drop policy if exists "erp_all_suppliers_select" on public.suppliers;
+create policy "erp_all_suppliers_select" on public.suppliers for select to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')));
+drop policy if exists "erp_write_suppliers" on public.suppliers;
+create policy "erp_write_suppliers" on public.suppliers for all to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor')))
+  with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor')));
+drop policy if exists "erp_all_purchases_select" on public.purchases;
+create policy "erp_all_purchases_select" on public.purchases for select to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')));
+drop policy if exists "erp_write_purchases" on public.purchases;
+create policy "erp_write_purchases" on public.purchases for all to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor')))
+  with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor')));
+drop policy if exists "erp_all_stock_ledger" on public.stock_ledger;
+create policy "erp_all_stock_ledger" on public.stock_ledger for all to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')))
+  with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')));
+drop policy if exists "erp_all_warranty_claims" on public.warranty_claims;
+create policy "erp_all_warranty_claims" on public.warranty_claims for all to authenticated
+  using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')))
+  with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role in ('admin','supervisor','agent')));
+
+notify pgrst, 'reload schema';
