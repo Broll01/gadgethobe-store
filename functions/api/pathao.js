@@ -59,6 +59,40 @@ async function pathaoToken(env, base) {
   return tokenCache.token;
 }
 
+async function fetchStores(env, base, token) {
+  const res = await fetch(`${base}/aladdin/api/v1/stores`, {
+    headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+  });
+  const data = await res.json().catch(() => ({}));
+  const stores = data?.data?.data || data?.data || [];
+  return { ok: res.ok, stores: Array.isArray(stores) ? stores : [], message: data.message };
+}
+
+// Booking/price need a store_id. Use PATHAO_STORE_ID when set; otherwise
+// auto-select when the merchant has exactly one active store, so the
+// four credential env vars alone are enough for a single-store merchant.
+async function resolveStoreId(env, base, token, supplied) {
+  if (supplied) return Number(supplied);
+  if (env.PATHAO_STORE_ID) return Number(env.PATHAO_STORE_ID);
+  const { ok, stores, message } = await fetchStores(env, base, token);
+  if (!ok) {
+    const err = new Error(message || "Could not load Pathao stores");
+    err.status = 502;
+    throw err;
+  }
+  const active = stores.filter(s => s.is_active === undefined || s.is_active);
+  const usable = active.length ? active : stores;
+  if (usable.length === 1) return Number(usable[0].store_id);
+  const names = usable.map(s => `${s.store_name || "Store"} (${s.store_id})`).join(", ");
+  const err = new Error(
+    usable.length
+      ? `Multiple Pathao stores found — set PATHAO_STORE_ID in Cloudflare to one of: ${names}`
+      : "No Pathao store found for this merchant account — create a store in the Pathao merchant panel first"
+  );
+  err.status = 400;
+  throw err;
+}
+
 export async function onRequestPost({ request, env }) {
   const caller = await verifyCaller(request);
   if (!caller) return json({ ok: false, error: "Unauthorized" }, 401);
@@ -75,13 +109,13 @@ export async function onRequestPost({ request, env }) {
     try {
       const base = (env.PATHAO_BASE_URL || "https://api-hermes.pathao.com").replace(/\/$/, "");
       const token = await pathaoToken(env, base);
-      const res = await fetch(`${base}/aladdin/api/v1/stores`, {
-        headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-      });
-      const data = await res.json().catch(() => ({}));
-      const stores = data?.data?.data || data?.data || [];
-      return json({ ok: res.ok, configured: true, stores: Array.isArray(stores) ? stores.length : 0,
-                    store_id: env.PATHAO_STORE_ID || null, error: res.ok ? undefined : (data.message || "Pathao error") });
+      const { ok, stores, message } = await fetchStores(env, base, token);
+      const active = stores.filter(s => s.is_active === undefined || s.is_active);
+      const autoStore = !env.PATHAO_STORE_ID && active.length === 1 ? active[0].store_id : null;
+      return json({ ok, configured: true, stores: stores.length,
+                    store_id: env.PATHAO_STORE_ID || autoStore,
+                    store_name: (stores.find(s => String(s.store_id) === String(env.PATHAO_STORE_ID || autoStore)) || {}).store_name || null,
+                    error: ok ? undefined : (message || "Pathao error") });
     } catch (e) {
       return json({ ok: false, configured: true, stores: 0, error: e.message }, e.status || 502);
     }
@@ -91,7 +125,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const base = (env.PATHAO_BASE_URL || "https://api-hermes.pathao.com").replace(/\/$/, "");
-  const storeId = body.store_id || (env.PATHAO_STORE_ID ? Number(env.PATHAO_STORE_ID) : undefined);
+  let storeId = body.store_id || (env.PATHAO_STORE_ID ? Number(env.PATHAO_STORE_ID) : undefined);
 
   const routes = {
     stores: () => ["GET", "/aladdin/api/v1/stores"],
@@ -124,15 +158,15 @@ export async function onRequestPost({ request, env }) {
   };
 
   if (!routes[action]) return json({ ok: false, error: "Unknown action" }, 400);
-  if ((action === "create" || action === "price") && !storeId) {
-    return json({ ok: false, configured: true, error: "Pathao store not selected (set PATHAO_STORE_ID or pass store_id)" }, 400);
-  }
   if ((action === "info" || action === "status") && !body.consignment_id) {
     return json({ ok: false, error: "consignment_id required" }, 400);
   }
 
   try {
     const token = await pathaoToken(env, base);
+    if ((action === "create" || action === "price") && !storeId) {
+      storeId = await resolveStoreId(env, base, token, body.store_id);
+    }
     const [method, path, payload] = routes[action]();
     const res = await fetch(base + path, {
       method,
