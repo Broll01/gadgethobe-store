@@ -41,8 +41,20 @@
 <form id="recoveryForm" class="account-form">
 <label>New password<input id="recNew" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
 <label>Confirm new password<input id="recConfirm" type="password" autocomplete="new-password" minlength="8" required></label>
+<label id="recCodeField" hidden>Authenticator code (2FA)<input id="recCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="123456"></label>
 <button class="button button-primary full-width" id="recoverySubmit">Set new password</button>
 <p class="form-message" id="recoveryMsg" role="status"></p>
+</form>
+</section>
+
+<section class="account-card" id="mfaCard" hidden>
+<h2>Two-factor authentication</h2>
+<p class="account-sub">2FA is on for this account. Enter the 6-digit code from your authenticator app to continue.</p>
+<form id="mfaForm" class="account-form">
+<label>Authenticator code<input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="123456"></label>
+<button class="button button-primary full-width" id="mfaSubmit">Verify code</button>
+<p class="form-message" id="mfaMsg" role="status"></p>
+<button type="button" class="text-link" id="mfaCancel">Cancel and sign out</button>
 </form>
 </section>
 
@@ -79,6 +91,6 @@
 <p>Contact: <a href="https://wa.me/8801948807716" target="_blank" rel="noopener">WhatsApp 01948-807716</a> · <a href="mailto:hello@gadgethobe.com">hello@gadgethobe.com</a></p>
 <nav class="footer-links"><a href="/delivery">Delivery</a><a href="/returns">Returns &amp; refunds</a><a href="/warranty">Warranty</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></footer>
 <script src="/config.js?v=20261215r"></script>
-<script type="module" src="/account.js?v=20261216b"></script>
+<script type="module" src="/account.js?v=20261216c"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){});});}</script>
 </body></html>

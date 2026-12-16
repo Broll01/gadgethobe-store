@@ -190,6 +190,19 @@ async function mfaGate() {
   } catch (_) { /* never lock the owner out on a check error */ }
   return false;
 }
+async function verifiedTotpFactor() {
+  try {
+    const { data: factors } = await db.auth.mfa.listFactors();
+    return (factors?.totp || []).find(f => f.status === "verified") || (factors?.all || []).find(f => f.status === "verified") || null;
+  } catch (_) { return null; }
+}
+async function checkCurrentPassword(email, password) {
+  // Verify on a throwaway client so the main session keeps its 2FA (aal2) level.
+  const tmp = createClient(C.supabaseUrl, C.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false, storageKey: "gh-reauth-check" } });
+  const { error } = await tmp.auth.signInWithPassword({ email, password });
+  try { await tmp.auth.signOut(); } catch (_) {}
+  return !error;
+}
 async function verifyTotp(factorId, code) {
   const { data: challenge, error: chError } = await db.auth.mfa.challenge({ factorId });
   if (chError) return chError;
@@ -237,6 +250,22 @@ $("#recoveryForm").addEventListener("submit", async e => {
   const btn = $("#recoverySubmit");
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
   try {
+    const factor = await verifiedTotpFactor();
+    if (factor) {
+      const { data: aal } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (!aal || aal.currentLevel !== "aal2") {
+        const code = $("#recCode").value.trim();
+        if (!code) {
+          $("#recCodeField").classList.remove("hidden");
+          msg.textContent = "2FA is on for this account — enter the 6-digit code from your authenticator app, then tap Set new password again.";
+          msg.className = "form-msg";
+          $("#recCode").focus();
+          return;
+        }
+        const vError = await verifyTotp(factor.id, code);
+        if (vError) { fail("That authenticator code did not work. Try the current 6-digit code."); return; }
+      }
+    }
     const { error } = await db.auth.updateUser({ password: next });
     if (error) { fail(error.message || "Could not set the new password. Request a fresh reset link and try again."); return; }
     try { await db.auth.signOut({ scope: "others" }); } catch (_) {}
@@ -337,8 +366,9 @@ function closeChangePass() {
   $("#changePassForm").reset();
   const m = $("#changePassMsg"); m.textContent = ""; m.className = "form-msg";
 }
-$("#settingsChangePass").onclick = () => {
+$("#settingsChangePass").onclick = async () => {
   $("#changePassBack").classList.add("show");
+  $("#cpCodeField").classList.toggle("hidden", !(await verifiedTotpFactor()));
   $("#cpCurrent").focus();
 };
 $("#changePassCancel").onclick = closeChangePass;
@@ -355,8 +385,19 @@ $("#changePassForm").addEventListener("submit", async e => {
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Changing…';
   msg.textContent = ""; msg.className = "form-msg";
   try {
-    const { error: reauthError } = await db.auth.signInWithPassword({ email: user.email, password: current });
-    if (reauthError) { fail("Current password is incorrect."); return; }
+    if (!(await checkCurrentPassword(user.email, current))) { fail("Current password is incorrect."); return; }
+    const factor = await verifiedTotpFactor();
+    if (factor) {
+      const code = $("#cpCode").value.trim();
+      if (!code) {
+        $("#cpCodeField").classList.remove("hidden");
+        fail("2FA is on — enter the 6-digit code from your authenticator app.");
+        $("#cpCode").focus();
+        return;
+      }
+      const vError = await verifyTotp(factor.id, code);
+      if (vError) { fail("That authenticator code did not work. Try the current 6-digit code."); return; }
+    }
     const { error } = await db.auth.updateUser({ password: next });
     if (error) { fail(error.message || "Could not change the password. Please try again."); return; }
     let othersOut = true;

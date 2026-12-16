@@ -176,11 +176,55 @@ $("#trackForm").addEventListener("submit", async e => {
   out.innerHTML = orderHTML(row);
 });
 
+let pendingMfaFactorId = null;
+async function verifiedTotpFactor() {
+  try {
+    const { data: factors } = await db.auth.mfa.listFactors();
+    return (factors?.totp || []).find(f => f.status === "verified") || (factors?.all || []).find(f => f.status === "verified") || null;
+  } catch (_) { return null; }
+}
+async function verifyTotp(factorId, code) {
+  const { data: challenge, error: chError } = await db.auth.mfa.challenge({ factorId });
+  if (chError) return chError;
+  const { error } = await db.auth.mfa.verify({ factorId, challengeId: challenge.id, code: String(code || "").trim() });
+  return error || null;
+}
+async function mfaGate() {
+  try {
+    const { data, error } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error || !data) return false;
+    if (data.currentLevel === "aal1" && data.nextLevel === "aal2") {
+      const factor = await verifiedTotpFactor();
+      if (!factor) return false;
+      pendingMfaFactorId = factor.id;
+      $("#authCard").hidden = true;
+      $("#profileCard").hidden = true;
+      $("#mfaCard").hidden = false;
+      $("#accountTitle").textContent = "Two-factor authentication";
+      $("#mfaCode").focus();
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+$("#mfaForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = $("#mfaSubmit"); btn.disabled = true;
+  const error = await verifyTotp(pendingMfaFactorId, $("#mfaCode").value);
+  btn.disabled = false;
+  if (error) { $("#mfaMsg").textContent = "That code did not work. Try the current 6-digit code from your authenticator app."; return; }
+  pendingMfaFactorId = null;
+  $("#mfaCard").hidden = true;
+  $("#mfaCode").value = "";
+  await refresh();
+});
+$("#mfaCancel").onclick = async () => { await db.auth.signOut(); location.reload(); };
 async function refresh() {
   if (!db) return;
   const { data: { session } } = await db.auth.getSession();
   user = session?.user || null;
   if (!user) return;
+  if ($("#recoveryCard").hidden && await mfaGate()) return;
   $("#authCard").hidden = true;
   $("#profileCard").hidden = false;
   const m = user.user_metadata || {};
@@ -207,6 +251,22 @@ $("#recoveryForm").addEventListener("submit", async e => {
   if (next.length < 8) { msg.textContent = "New password must be at least 8 characters."; return; }
   if (next !== confirm) { msg.textContent = "New password and confirmation do not match."; return; }
   const btn = $("#recoverySubmit"); btn.disabled = true;
+  const factor = await verifiedTotpFactor();
+  if (factor) {
+    const { data: aal } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (!aal || aal.currentLevel !== "aal2") {
+      const code = $("#recCode").value.trim();
+      if (!code) {
+        $("#recCodeField").hidden = false;
+        msg.textContent = "2FA is on for this account — enter the 6-digit code from your authenticator app, then tap Set new password again.";
+        btn.disabled = false;
+        $("#recCode").focus();
+        return;
+      }
+      const vError = await verifyTotp(factor.id, code);
+      if (vError) { msg.textContent = "That authenticator code did not work. Try the current 6-digit code."; btn.disabled = false; return; }
+    }
+  }
   const { error } = await db.auth.updateUser({ password: next });
   btn.disabled = false;
   if (error) { msg.textContent = error.message || "Could not set the new password. Request a fresh reset link and try again."; return; }
