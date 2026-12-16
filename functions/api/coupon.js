@@ -11,7 +11,7 @@ const DEFAULT_SUPABASE_URL = "https://lrwydvlilwrqlsflrvxf.supabase.co";
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
 
-export function computeDiscount(coupon, subtotal) {
+function computeDiscount(coupon, subtotal) {
   const sub = Math.max(0, Number(subtotal) || 0);
   let discount = coupon.discount_type === "percent"
     ? Math.floor(sub * Number(coupon.discount_value || 0) / 100)
