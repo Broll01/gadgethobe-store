@@ -11,8 +11,20 @@ const DEFAULT_SUPABASE_URL = "https://lrwydvlilwrqlsflrvxf.supabase.co";
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
 
+// Supabase keys come in two formats: legacy JWT (eyJ...) and new
+// sb_secret_... . Only JWTs belong in Authorization: Bearer; sending an
+// sb_secret_ key as Bearer makes PostgREST reject the request. The apikey
+// header works for both. Whitespace is stripped in case the env var was
+// pasted with a trailing newline (an invalid header value crashes fetch).
+function supabaseHeaders(rawKey) {
+  const key = String(rawKey || "").replace(/\s+/g, "");
+  const headers = { apikey: key };
+  if (key.startsWith("eyJ")) headers.authorization = `Bearer ${key}`;
+  return headers;
+}
+
 export async function onRequestPost({ request, env }) {
-  if (!env.SUPABASE_SERVICE_ROLE_KEY) {
+  if (!String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim()) {
     return json({ ok: false, configured: false, error: "Live tracking is not configured yet." }, 503);
   }
   let body;
@@ -23,15 +35,19 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: "Enter your order number and 11-digit phone number." }, 400);
   }
 
-  const base = (env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/$/, "");
-  const key = env.SUPABASE_SERVICE_ROLE_KEY;
-  const headers = { apikey: key, authorization: `Bearer ${key}` };
+  const base = String(env.SUPABASE_URL || DEFAULT_SUPABASE_URL).trim().replace(/\/$/, "");
+  const headers = supabaseHeaders(env.SUPABASE_SERVICE_ROLE_KEY);
   const cols = "id,order_number,customer_name,phone,address,items,subtotal,delivery_area,delivery_charge,discount,coupon,total,total_paid,payment_method,payment_status,status,sub_status,courier,courier_status,consignment_id,created_at";
-  const res = await fetch(
-    `${base}/rest/v1/orders?order_number=eq.${encodeURIComponent(orderNumber)}&phone=eq.${encodeURIComponent(phone)}&select=${cols}&limit=1`,
-    { headers }
-  );
-  if (!res.ok) return json({ ok: false, error: "Tracking failed. Please try again." }, 502);
+  let res;
+  try {
+    res = await fetch(
+      `${base}/rest/v1/orders?order_number=eq.${encodeURIComponent(orderNumber)}&phone=eq.${encodeURIComponent(phone)}&select=${cols}&limit=1`,
+      { headers }
+    );
+  } catch {
+    return json({ ok: false, error: "Tracking failed. Please try again.", detail: "network" }, 502);
+  }
+  if (!res.ok) return json({ ok: false, error: "Tracking failed. Please try again.", detail: res.status }, 502);
   const rows = await res.json().catch(() => []);
   const order = rows?.[0];
   if (!order) return json({ ok: false, error: "No order found with that number + phone." }, 404);
