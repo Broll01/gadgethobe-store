@@ -54,6 +54,8 @@ begin
       execute format('drop policy if exists "mfa_aal2_if_enrolled_%s" on public.products', cmd);
       if cmd = 'insert' then
         execute 'create policy "mfa_aal2_if_enrolled_insert" on public.products as restrictive for insert to authenticated with check (public.mfa_satisfied())';
+      elsif cmd = 'delete' then
+        execute 'create policy "mfa_aal2_if_enrolled_delete" on public.products as restrictive for delete to authenticated using (public.mfa_satisfied())';
       else
         execute format(
           'create policy "mfa_aal2_if_enrolled_%s" on public.products as restrictive for %s to authenticated using (public.mfa_satisfied()) with check (public.mfa_satisfied())',
@@ -78,10 +80,11 @@ begin
   if exists (select 1 from pg_tables where schemaname = 'public' and tablename = 'reviews') then
     foreach cmd in array array['update','delete'] loop
       execute format('drop policy if exists "mfa_aal2_if_enrolled_%s" on public.reviews', cmd);
-      execute format(
-        'create policy "mfa_aal2_if_enrolled_%s" on public.reviews as restrictive for %s to authenticated using (public.mfa_satisfied()) with check (public.mfa_satisfied())',
-        cmd, cmd
-      );
+      if cmd = 'delete' then
+        execute 'create policy "mfa_aal2_if_enrolled_delete" on public.reviews as restrictive for delete to authenticated using (public.mfa_satisfied())';
+      else
+        execute 'create policy "mfa_aal2_if_enrolled_update" on public.reviews as restrictive for update to authenticated using (public.mfa_satisfied()) with check (public.mfa_satisfied())';
+      end if;
     end loop;
   end if;
 
@@ -90,10 +93,11 @@ begin
   if exists (select 1 from pg_tables where schemaname = 'public' and tablename = 'profiles') then
     foreach cmd in array array['update','delete'] loop
       execute format('drop policy if exists "mfa_aal2_if_enrolled_%s" on public.profiles', cmd);
-      execute format(
-        'create policy "mfa_aal2_if_enrolled_%s" on public.profiles as restrictive for %s to authenticated using (public.mfa_satisfied()) with check (public.mfa_satisfied())',
-        cmd, cmd
-      );
+      if cmd = 'delete' then
+        execute 'create policy "mfa_aal2_if_enrolled_delete" on public.profiles as restrictive for delete to authenticated using (public.mfa_satisfied())';
+      else
+        execute 'create policy "mfa_aal2_if_enrolled_update" on public.profiles as restrictive for update to authenticated using (public.mfa_satisfied()) with check (public.mfa_satisfied())';
+      end if;
     end loop;
   end if;
 end $$;
