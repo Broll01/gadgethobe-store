@@ -1,0 +1,155 @@
+import { isAllowedOrigin, clientIp, checkRateLimit, jsonResponse } from "./_security.js";
+
+// Team & Access administration. Service role key lives ONLY in Cloudflare
+// Pages env (SUPABASE_SERVICE_ROLE_KEY, added by owner). Caller must hold
+// users.invite / users.permissions (admin role always qualifies) and, when
+// their profile require_2fa is on, present an aal2 session.
+const SUPABASE_URL = "https://lrwydvlilwrqlsflrvxf.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_ChfiKadNcHbDGy70Edyf8g_XL4N5QfQ";
+const ROLES = ["admin", "manager", "supervisor", "agent", "inventory", "developer", "viewer"];
+
+const json = (obj, status = 200) => jsonResponse(obj, status);
+const svcHeaders = key => ({ apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" });
+
+async function callerProfile(request, env) {
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) return null;
+  const uRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SUPABASE_ANON_KEY, authorization: `Bearer ${token}` },
+  });
+  if (!uRes.ok) return null;
+  const user = await uRes.json().catch(() => null);
+  if (!user?.id) return null;
+  let aal = "aal1";
+  try { aal = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal || "aal1"; } catch {}
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  const pRes = await fetch(
+    `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=id,email,role,permissions,is_active,require_2fa`,
+    { headers: svcHeaders(key) });
+  if (!pRes.ok) return null;
+  const rows = await pRes.json().catch(() => []);
+  const profile = rows?.[0];
+  if (!profile || profile.is_active === false) return null;
+  return { user, profile, aal };
+}
+const can = (profile, key) =>
+  profile.role === "admin" || profile.permissions?.[key] === true;
+
+async function audit(env, actor, target, action, oldV, newV) {
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/permission_changes`, {
+      method: "POST", headers: { ...svcHeaders(env.SUPABASE_SERVICE_ROLE_KEY), prefer: "return=minimal" },
+      body: JSON.stringify({ actor_id: actor, target_id: target, action, old_value: oldV, new_value: newV }),
+    });
+  } catch {}
+}
+async function patchProfile(env, id, patch) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { ...svcHeaders(env.SUPABASE_SERVICE_ROLE_KEY), prefer: "return=representation" },
+    body: JSON.stringify(patch),
+  });
+  const rows = await res.json().catch(() => []);
+  if (!res.ok) throw new Error(rows?.message || "Profile update failed — is team-access-permissions.sql applied?");
+  return rows?.[0] || null;
+}
+const cleanPerms = p => {
+  const out = {};
+  if (p && typeof p === "object") for (const [k, v] of Object.entries(p)) if (v === true && /^[a-z]+\.[a-z_]+$/.test(k)) out[k] = true;
+  return out;
+};
+
+export async function onRequestPost({ request, env }) {
+  if (!isAllowedOrigin(request)) return json({ ok: false, error: "Forbidden origin." }, 403);
+  const rl = checkRateLimit(`admin-users:${clientIp(request)}`, 30, 60_000);
+  if (!rl.allowed) return json({ ok: false, error: "Rate limit exceeded." }, 429);
+  if (!env.SUPABASE_SERVICE_ROLE_KEY) {
+    return json({ ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is not set in Cloudflare Pages env yet." }, 503);
+  }
+  const caller = await callerProfile(request, env);
+  if (!caller) return json({ ok: false, error: "Unauthorized or migration not applied yet." }, 401);
+  const { profile, aal } = caller;
+  if (profile.require_2fa && aal !== "aal2") {
+    return json({ ok: false, error: "2FA verification required for your account. Sign in again with your authenticator code." }, 403);
+  }
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false, error: "Invalid JSON" }, 400); }
+  const action = body.action;
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    if (action === "list") {
+      if (!can(profile, "users.invite") && !can(profile, "users.permissions"))
+        return json({ ok: false, error: "No permission to view team." }, 403);
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?role=neq.customer&select=id,email,role,permissions,is_active,require_2fa&order=created_at.asc`,
+        { headers: svcHeaders(key) });
+      const rows = await res.json().catch(() => []);
+      if (!res.ok) throw new Error(rows?.message || "List failed — is team-access-permissions.sql applied?");
+      // Fill missing emails from Auth admin list.
+      const aRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?per_page=200`, { headers: svcHeaders(key) });
+      const aData = await aRes.json().catch(() => ({}));
+      const emailById = Object.fromEntries((aData.users || []).map(u => [u.id, u.email]));
+      return json({ ok: true, users: rows.map(r => ({ ...r, email: r.email || emailById[r.id] || "" })) });
+    }
+    if (action === "invite") {
+      if (!can(profile, "users.invite")) return json({ ok: false, error: "No users.invite permission." }, 403);
+      const email = String(body.email || "").trim().toLowerCase();
+      const role = ROLES.includes(body.role) ? body.role : "agent";
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ ok: false, error: "Valid email required." }, 400);
+      if (role === "admin" && profile.role !== "admin")
+        return json({ ok: false, error: "Only the owner admin can invite another admin." }, 403);
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/invite`, {
+        method: "POST", headers: svcHeaders(key),
+        body: JSON.stringify({ email, data: { role } }),
+      });
+      const invited = await res.json().catch(() => ({}));
+      if (!res.ok || !invited.id) throw new Error(invited.msg || invited.message || "Invite failed (user may already exist).");
+      const patch = { email, role, permissions: cleanPerms(body.permissions),
+        require_2fa: Boolean(body.require_2fa), is_active: true };
+      // Profile row may be created by trigger; upsert to be safe.
+      const up = await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
+        method: "POST",
+        headers: { ...svcHeaders(key), prefer: "resolution=merge-duplicates,return=representation" },
+        body: JSON.stringify({ id: invited.id, ...patch }),
+      });
+      if (!up.ok) { const e = await up.json().catch(() => ({})); throw new Error(e.message || "Profile save failed."); }
+      await audit(env, profile.id, invited.id, "invite", null, patch);
+      return json({ ok: true, user_id: invited.id });
+    }
+    if (["update", "deactivate", "reactivate"].includes(action)) {
+      if (!can(profile, "users.permissions"))
+        return json({ ok: false, error: "No users.permissions permission." }, 403);
+      const targetId = String(body.user_id || "");
+      if (!targetId) return json({ ok: false, error: "user_id required." }, 400);
+      if (targetId === profile.id && action !== "update")
+        return json({ ok: false, error: "You cannot deactivate yourself." }, 400);
+      const beforeRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(targetId)}&select=id,email,role,permissions,is_active,require_2fa`,
+        { headers: svcHeaders(key) });
+      const before = (await beforeRes.json().catch(() => []))?.[0] || null;
+      if (!before) return json({ ok: false, error: "User not found." }, 404);
+      if (before.role === "admin" && profile.role !== "admin")
+        return json({ ok: false, error: "Only the owner admin can change an admin." }, 403);
+      let patch;
+      if (action === "update") {
+        patch = { role: ROLES.includes(body.role) ? body.role : before.role,
+          permissions: cleanPerms(body.permissions), require_2fa: Boolean(body.require_2fa) };
+        if (patch.role === "admin" && profile.role !== "admin")
+          return json({ ok: false, error: "Only the owner admin can grant admin." }, 403);
+      } else {
+        patch = { is_active: action === "reactivate" };
+        // Ban/unban in Auth so deactivated users cannot sign in at all.
+        await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(targetId)}`, {
+          method: "PUT", headers: svcHeaders(key),
+          body: JSON.stringify({ ban_duration: action === "deactivate" ? "876000h" : "none" }),
+        });
+      }
+      const after = await patchProfile(env, targetId, patch);
+      await audit(env, profile.id, targetId, action, before, patch);
+      return json({ ok: true, user: after });
+    }
+    return json({ ok: false, error: "Unknown action." }, 400);
+  } catch (e) {
+    return json({ ok: false, error: e.message || "Server error." }, 500);
+  }
+}

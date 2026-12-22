@@ -301,36 +301,36 @@ tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
           Order Manage <span class="chev">▾</span></button>
         <div class="nav-sub">
-          <a href="#" data-nav="add">Add New Order</a>
-          <a href="#" data-nav="list" class="active">Order List <span class="nav-badge hidden" id="newOrderBadge">0</span></a>
-          <a href="#" data-nav="pre">Pre Orders</a>
-          <a href="#" data-nav="failed">Failed Order List</a>
-          <a href="#" data-nav="followup">Follow-ups Due</a>
-          <a href="#" data-nav="computer">Computer Orders</a>
-          <a href="#" data-nav="pending-products">Pending Product List</a>
+          <a href="#" data-nav="add" data-perm="orders.create">Add New Order</a>
+          <a href="#" data-nav="list" data-perm="menu.orders" class="active">Order List <span class="nav-badge hidden" id="newOrderBadge">0</span></a>
+          <a href="#" data-nav="pre" data-perm="menu.orders">Pre Orders</a>
+          <a href="#" data-nav="failed" data-perm="menu.orders">Failed Order List</a>
+          <a href="#" data-nav="followup" data-perm="menu.orders">Follow-ups Due</a>
+          <a href="#" data-nav="computer" data-perm="menu.orders">Computer Orders</a>
+          <a href="#" data-nav="pending-products" data-perm="menu.orders">Pending Product List</a>
         </div>
       </div>
-      <a href="#" data-nav="dashboard">
+      <a href="#" data-nav="dashboard" data-perm="menu.dashboard">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
         Dashboard</a>
       <div class="nav-label">Inventory</div>
-      <a href="#" data-nav="inventory">📦 Inventory</a>
-      <a href="#" data-nav="purchases">🧾 Purchases &amp; Suppliers</a>
-      <a href="#" data-nav="warranty">🛡️ Warranty Claims</a>
+      <a href="#" data-nav="inventory" data-perm="menu.inventory">📦 Inventory</a>
+      <a href="#" data-nav="purchases" data-perm="menu.purchases">🧾 Purchases &amp; Suppliers</a>
+      <a href="#" data-nav="warranty" data-perm="menu.warranty">🛡️ Warranty Claims</a>
       <div class="nav-label agent-hide">Finance</div>
-      <a href="#" data-nav="accounts" class="agent-hide">💰 Accounts</a>
+      <a href="#" data-nav="accounts" data-perm="menu.accounts" class="agent-hide">💰 Accounts</a>
       <div class="nav-label">Team</div>
-      <a href="#" data-nav="staff">🧑‍💼 Sales Staff List</a>
-      <a href="#" data-nav="targets">🎯 Agent Targets</a>
-      <a href="#" data-nav="calllog">📞 Call Log</a>
-      <a href="#" data-nav="backup" class="agent-hide">💾 Backup Export</a>
-      <a href="#" data-nav="coupons">🎟️ Coupons</a>
-      <a href="#" data-nav="notices">📌 Notice Board</a>
-      <a href="#" data-nav="abandoned">🛒 Abandoned Carts</a>
-      <a href="#" data-nav="reviews">⭐ Reviews</a>
+      <a href="#" data-nav="staff" data-perm="menu.staff">🧑‍💼 Sales Staff List</a>
+      <a href="#" data-nav="targets" data-perm="menu.targets">🎯 Agent Targets</a>
+      <a href="#" data-nav="calllog" data-perm="menu.calllog">📞 Call Log</a>
+      <a href="#" data-nav="backup" data-perm="menu.backup" class="agent-hide">💾 Backup Export</a>
+      <a href="#" data-nav="coupons" data-perm="menu.coupons">🎟️ Coupons</a>
+      <a href="#" data-nav="notices" data-perm="menu.notices">📌 Notice Board</a>
+      <a href="#" data-nav="abandoned" data-perm="menu.abandoned">🛒 Abandoned Carts</a>
+      <a href="#" data-nav="reviews" data-perm="menu.reviews">⭐ Reviews</a>
       <div class="nav-label">Settings</div>
-      <a href="#" data-nav="settings">⚙️ Settings</a>
-      <a href="/admin">🛠️ Product Admin</a>
+      <a href="#" data-nav="settings" data-perm="menu.settings">⚙️ Settings</a>
+      <a href="/admin" data-perm="menu.admin">🛠️ Product Admin</a>
       <div class="nav-label">Store</div>
       <a href="/">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>
@@ -396,6 +396,7 @@ tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
             <button type="button" class="btn btn-primary" id="settingsMfa">Manage 2FA</button>
           </div>
         </div>
+        <div class="card card-pad" id="teamAccessCard" style="max-width:900px;margin-top:20px"></div>
       </section>
 
       <section id="staffView" class="hidden">
@@ -1338,6 +1339,6 @@ tr.low-stock td{background:#fff7e8}.stock-neg{color:var(--red);font-weight:800}
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="/config.js"></script>
-<script type="module" src="/erp.js?v=20261223b"></script>
+<script type="module" src="/erp.js?v=20261223g"></script>
 </body>
 </html>

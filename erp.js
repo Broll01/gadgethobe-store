@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { makeCan, renderTeamAccess, agentOrderLock } from "/team-access.js?v=20261223g";
 
 const C = window.GADGETHOBE_CONFIG || {};
 const db = C.supabaseUrl && C.supabaseAnonKey ? createClient(C.supabaseUrl, C.supabaseAnonKey) : null;
@@ -45,7 +46,9 @@ let extraFilter = null; // "pre" | "failed" | "followup" | null
 let waOrder = null;
 let editItems = [];
 let editOrderId = null; // null = add new
-let userRole = "admin";       // profiles.role: admin | supervisor | agent
+let userRole = "admin";       // profiles.role preset label
+let myProfile = null;         // full profile incl. permissions (null pre-migration)
+let can = () => true;         // permission check, set in roleCheck
 let staffRows = [];           // staff table rows (active + inactive)
 let notices = [];
 let appliedCouponObj = null;  // {id, code, counted} — set only when Apply Coupon validates
@@ -111,8 +114,12 @@ async function roleCheck() {
   if (session) {
     user = session.user;
     if (await mfaGate()) return;
-    const { data } = await db.from("profiles").select("role").eq("id", user.id).single();
-    if (["admin", "supervisor", "agent"].includes(data?.role)) { userRole = data.role; showApp(); return; }
+    let { data } = await db.from("profiles").select("id,email,role,permissions,is_active,require_2fa").eq("id", user.id).single();
+    if (!data) { const r = await db.from("profiles").select("role").eq("id", user.id).single(); data = r.data; }
+    if (data?.is_active === false) { showLogin("This account has been deactivated. Contact admin."); return; }
+    if (["admin", "manager", "supervisor", "agent", "inventory", "developer", "viewer"].includes(data?.role)) {
+      userRole = data.role; myProfile = data; can = makeCan(data); showApp(); return;
+    }
     showLogin("This account does not have ERP access.");
     return;
   }
@@ -146,10 +153,35 @@ function showApp() {
   startPtAutoSync();
 }
 function applyRoleGating() {
-  // Agents: no order delete, no staff/coupon/notice editing. Supervisor + admin: full.
-  const hide = isAgent();
-  $("#deleteOrderBtn")?.classList.toggle("hidden", hide);
-  document.querySelectorAll(".agent-hide").forEach(el => el.classList.toggle("hidden", hide));
+  // Permission-based gating (falls back to role presets pre-migration).
+  $("#deleteOrderBtn")?.classList.toggle("hidden", !can("orders.delete"));
+  document.querySelectorAll("[data-perm]").forEach(el =>
+    el.classList.toggle("hidden", !can(el.dataset.perm)));
+  const orderGroup = $("#orderNavGroup");
+  if (orderGroup) orderGroup.classList.toggle("hidden", !can("menu.orders"));
+  $("#pathaoBookBtn")?.classList.toggle("hidden", !can("orders.pathao_book"));
+  const card = $("#teamAccessCard");
+  if (card) renderTeamAccess(card, { db, can, toast });
+  if (myProfile?.require_2fa) enforceRequired2fa();
+}
+async function enforceRequired2fa() {
+  try {
+    const { data } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (data?.currentLevel === "aal2") return;
+    const { data: factors } = await db.auth.mfa.listFactors();
+    const verified = (factors?.totp || []).some(f => f.status === "verified");
+    if (verified) return; // mfaGate handles code entry on next sign-in
+    toast("Admin requires 2FA for your account. Set it up in Settings → Manage 2FA.", true);
+    showView("settings");
+  } catch {}
+}
+function applyOrderLock(order) {
+  const lock = agentOrderLock(myProfile, order);
+  ["#editOrderBtn", "#makePaymentBtn", "#updateBtn", "#courierUpdateBtn"].forEach(sel => {
+    const b = $(sel); if (b) b.disabled = Boolean(lock);
+  });
+  if (lock) toast(lock, true);
+  return lock;
 }
 $("#loginForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -1078,6 +1110,7 @@ async function openDetail(id) {
   if (!order) { toast("Order not found.", true); return; }
   currentOrder = order;
   renderDetail(order);
+  applyOrderLock(order);
   showView("detail");
   window.scrollTo({ top: 0, behavior: "smooth" });
   loadTimeline(order.id);
@@ -1348,7 +1381,7 @@ document.querySelectorAll("[data-nav]").forEach(a =>
     if (nav === "inventory") { showView("inventory"); loadInventory(); return; }
     if (nav === "purchases") { showView("purchases"); loadPurchases(); return; }
     if (nav === "warranty") { showView("warranty"); loadWarranty(); return; }
-    if (nav === "accounts") { if (isAgent()) { toast("Accounts is for supervisor / admin only.", true); return; } showView("accounts"); loadAccounts(); return; }
+    if (nav === "accounts") { if (!can("menu.accounts")) { toast("Accounts access is not assigned to you.", true); return; } showView("accounts"); loadAccounts(); return; }
     if (nav === "targets") { showView("targets"); loadTargets(); return; }
     if (nav === "calllog") { showView("calllog"); loadCallLog(); return; }
     if (nav === "backup") { exportBackup(); return; }

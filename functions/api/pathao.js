@@ -25,15 +25,21 @@ async function verifyCaller(request) {
   if (!uRes.ok) return null;
   const user = await uRes.json().catch(() => null);
   if (!user?.id) return null;
-  const pRes = await fetch(
-    `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role`,
-    { headers: { apikey: SUPABASE_ANON_KEY, authorization: `Bearer ${token}` } }
-  );
-  if (!pRes.ok) return null;
-  const rows = await pRes.json().catch(() => []);
-  const role = rows?.[0]?.role;
-  if (!["admin", "supervisor", "agent"].includes(role)) return null;
-  return { id: user.id, email: user.email, role };
+  let rows = [];
+  for (const sel of ["role,permissions,is_active", "role"]) {
+    const pRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=${sel}`,
+      { headers: { apikey: SUPABASE_ANON_KEY, authorization: `Bearer ${token}` } }
+    );
+    if (pRes.ok) { rows = await pRes.json().catch(() => []); break; }
+  }
+  const prof = rows?.[0];
+  const role = prof?.role;
+  if (!["admin", "manager", "supervisor", "agent", "inventory"].includes(role)) return null;
+  if (prof.is_active === false) return null;
+  const canBook = role === "admin" || prof.permissions?.["orders.pathao_book"] === true
+    || (!prof.permissions && ["manager", "supervisor", "inventory"].includes(role));
+  return { id: user.id, email: user.email, role, canBook };
 }
 
 async function pathaoToken(env, base) {
@@ -104,6 +110,11 @@ export async function onRequestPost({ request, env }) {
   }
   const caller = await verifyCaller(request);
   if (!caller) return json({ ok: false, error: "Unauthorized" }, 401);
+  // Booking is inventory work: agents cannot book on Pathao.
+  const peek = await request.clone().json().catch(() => ({}));
+  if (peek.action === "create" && !caller.canBook) {
+    return json({ ok: false, error: "Pathao booking is for inventory / supervisor / admin only." }, 403);
+  }
 
   let body;
   try { body = await request.json(); } catch { return json({ ok: false, error: "Invalid JSON" }, 400); }
