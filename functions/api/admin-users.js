@@ -61,6 +61,13 @@ async function patchProfile(env, id, patch) {
   if (!rows?.[0]) throw new Error("Profile update matched no row (RLS/grant). Check service_role grants on profiles.");
   return rows[0];
 }
+async function fetchRolePresets(env) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/role_presets?select=role,permissions,require_2fa,updated_at`,
+    { headers: svcHeaders(env.SUPABASE_SERVICE_ROLE_KEY) });
+  if (!res.ok) return null; // table missing -> built-in fallback
+  const rows = await res.json().catch(() => []);
+  return Object.fromEntries((rows||[]).map(r => [r.role, { permissions: cleanPerms(r.permissions), require_2fa: Boolean(r.require_2fa), updated_at: r.updated_at }]));
+}
 const cleanPerms = p => {
   const out = {};
   if (p && typeof p === "object") for (const [k, v] of Object.entries(p)) if (v === true && /^[a-z]+\.[a-z_]+$/.test(k)) out[k] = true;
@@ -101,6 +108,61 @@ export async function onRequestPost({ request, env }) {
       const emailById = Object.fromEntries((aData.users || []).map(u => [u.id, u.email]));
       return json({ ok: true, users: rows.map(r => ({ ...r, email: r.email || emailById[r.id] || "" })) });
     }
+    if (action === "get_presets") {
+      if (!can(profile, "users.invite") && !can(profile, "users.permissions"))
+        return json({ ok: false, error: "No permission to view team." }, 403);
+      const presets = await fetchRolePresets(env);
+      return json({ ok: true, presets: presets || {}, table_missing: presets === null });
+    }
+    if (action === "save_preset") {
+      if (!can(profile, "users.permissions"))
+        return json({ ok: false, error: "No users.permissions permission." }, 403);
+      const role = ROLES.includes(body.role) ? body.role : null;
+      if (!role) return json({ ok: false, error: "Valid role required." }, 400);
+      if (role === "admin" && profile.role !== "admin")
+        return json({ ok: false, error: "Only the owner admin can save the admin preset." }, 403);
+      const row = { role, permissions: cleanPerms(body.permissions),
+        require_2fa: Boolean(body.require_2fa), updated_at: new Date().toISOString() };
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/role_presets?on_conflict=role`, {
+        method: "POST",
+        headers: { ...svcHeaders(key), prefer: "resolution=merge-duplicates,return=representation" },
+        body: JSON.stringify(row),
+      });
+      const rows = await res.json().catch(() => []);
+      if (!res.ok || !rows?.[0])
+        return json({ ok: false, error: "Could not save role default — apply supabase/role-presets.sql in Supabase first." }, 500);
+      await audit(env, profile.id, null, "save_preset", null, row);
+      return json({ ok: true, preset: rows[0] });
+    }
+    if (action === "delete") {
+      if (!can(profile, "users.permissions"))
+        return json({ ok: false, error: "No users.permissions permission." }, 403);
+      const targetId = String(body.user_id || "");
+      if (!targetId) return json({ ok: false, error: "user_id required." }, 400);
+      if (targetId === profile.id)
+        return json({ ok: false, error: "You cannot delete yourself." }, 400);
+      const beforeRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(targetId)}&select=id,email,role,permissions,is_active,require_2fa`,
+        { headers: svcHeaders(key) });
+      const before = (await beforeRes.json().catch(() => []))?.[0] || null;
+      if (!before) return json({ ok: false, error: "User not found." }, 404);
+      if (before.role === "admin")
+        return json({ ok: false, error: "Owner admin cannot be deleted." }, 403);
+      await audit(env, profile.id, targetId, "delete", before, null);
+      const aRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(targetId)}`, {
+        method: "DELETE", headers: svcHeaders(key),
+      });
+      if (!aRes.ok && aRes.status !== 404) {
+        const aData = await aRes.json().catch(() => ({}));
+        throw new Error(aData.msg || aData.message || `Auth user delete failed (${aRes.status}).`);
+      }
+      const pRes = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(targetId)}`, {
+        method: "DELETE", headers: { ...svcHeaders(key), prefer: "return=minimal" },
+      });
+      if (!pRes.ok) throw new Error(`Profile delete failed (${pRes.status}). Auth user already deleted.`);
+      return json({ ok: true, deleted: before.email || targetId,
+        note: "Also remove this email from the Cloudflare Zero Trust allowlist manually." });
+    }
     if (action === "invite") {
       if (!can(profile, "users.invite")) return json({ ok: false, error: "No users.invite permission." }, 403);
       const email = String(body.email || "").trim().toLowerCase();
@@ -127,8 +189,14 @@ export async function onRequestPost({ request, env }) {
         if (!rRes.ok) throw new Error("User exists but re-invite email failed. Delete the user in Supabase Auth and invite again.");
         invited = existing;
       }
-      const patch = { email, role, permissions: cleanPerms(body.permissions),
-        require_2fa: Boolean(body.require_2fa), is_active: true };
+      const savedPresets = await fetchRolePresets(env);
+      const savedPreset = savedPresets?.[role] || null;
+      const providedPerms = cleanPerms(body.permissions);
+      const patch = { email, role,
+        permissions: Object.keys(providedPerms).length ? providedPerms : (savedPreset?.permissions || {}),
+        require_2fa: body.require_2fa === undefined || body.require_2fa === null
+          ? Boolean(savedPreset?.require_2fa) : Boolean(body.require_2fa),
+        is_active: true };
       // Assign profile explicitly: PATCH existing row (trigger creates it as
       // customer), INSERT if missing, then verify. PostgREST upsert without
       // on_conflict silently no-opped here, leaving role=customer.

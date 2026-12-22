@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { makeCan, renderTeamAccess, agentOrderLock } from "/team-access.js?v=20261223j";
+import { makeCan, renderTeamAccess, agentOrderLock } from "/team-access.js?v=20261223k";
 
 const C = window.GADGETHOBE_CONFIG || {};
 const db = C.supabaseUrl && C.supabaseAnonKey ? createClient(C.supabaseUrl, C.supabaseAnonKey) : null;

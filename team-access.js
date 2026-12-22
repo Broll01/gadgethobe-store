@@ -120,6 +120,7 @@ export function renderTeamAccess(container, { db, can, toast }) {
       <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="require_2fa"> Require 2FA</label>
       <button class="btn btn-primary button button-primary" type="submit">Invite</button>
     </form>
+    <div id="taPresetNote" style="font-size:12px;color:#6b7280;margin-bottom:10px"></div>
     <div id="taList">Loading team…</div>`;
   const msg = t => toast ? toast(t) : alert(t);
   async function api(payload) {
@@ -147,9 +148,19 @@ export function renderTeamAccess(container, { db, can, toast }) {
         ${items.map(([k, label]) => `<label style="font-size:13px;display:flex;gap:7px;align-items:center"><input type="checkbox" data-perm="${k}" ${perms[k] ? "checked" : ""}> ${esc(label)}</label>`).join("")}
         </div></fieldset>`).join("");
   }
+  let savedPresets = {}, presetsTableMissing = false;
+  const presetPerms = role => savedPresets[role]?.permissions || (PRESETS[role] || {}).perms || {};
   async function load() {
     const list = container.querySelector("#taList");
     try {
+      const presetOut = await api({ action: "get_presets" }).catch(() => ({ presets: {}, table_missing: true }));
+      savedPresets = presetOut.presets || {}; presetsTableMissing = Boolean(presetOut.table_missing);
+      const note = container.querySelector("#taPresetNote");
+      if (note) note.textContent = presetsTableMissing
+        ? "Role defaults are not saved on server yet — apply supabase/role-presets.sql in Supabase to enable “Save as default for this role”. Built-in presets are used meanwhile."
+        : Object.keys(savedPresets).length
+          ? "Saved role defaults on server: " + Object.keys(savedPresets).map(r => (PRESETS[r]?.label || r)).join(", ") + ". New invites with that role get these ticks automatically."
+          : "No saved role defaults yet — tick access for a user, then “Save as default for this role”; future invites with that role will get those ticks.";
       const { users } = await api({ action: "list" });
       if (!users.length) { list.innerHTML = "<p style='font-size:13px;color:#6b7280'>No team users yet.</p>"; return; }
       list.innerHTML = users.map(u => `
@@ -163,7 +174,9 @@ export function renderTeamAccess(container, { db, can, toast }) {
             <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" data-field="require_2fa" ${u.require_2fa ? "checked" : ""}> Require 2FA for this user</label>
             <button type="button" data-act="apply-preset" class="btn btn-ghost button">Apply preset ticks</button>
             <button type="button" data-act="save" class="btn btn-primary button button-primary">Save access</button>
+            <button type="button" data-act="save-preset" class="btn btn-ghost button" title="Save current ticks as default for the selected role">Save as default for this role</button>
             <button type="button" data-act="${u.is_active === false ? "reactivate" : "deactivate"}" class="btn btn-ghost button">${u.is_active === false ? "Reactivate" : "Deactivate"}</button>
+            <button type="button" data-act="delete" class="btn button" style="background:#c0392b;color:#fff;border-color:#c0392b">Delete user</button>
           </div>
           ${permCheckboxes(effectivePerms(u))}
         </details>`).join("");
@@ -178,7 +191,9 @@ export function renderTeamAccess(container, { db, can, toast }) {
         box.querySelector("[data-act='all-off']").onclick = () => box.querySelectorAll("[data-perm]").forEach(cb => { cb.checked = false; });
         box.querySelector("[data-act='apply-preset']").onclick = () => {
           const role = box.querySelector("[data-field='role']").value;
-          const perms = (PRESETS[role] || {}).perms || {};
+          const perms = presetPerms(role);
+          box.querySelector("[data-field='require_2fa']").checked =
+            savedPresets[role] ? Boolean(savedPresets[role].require_2fa) : box.querySelector("[data-field='require_2fa']").checked;
           box.querySelectorAll("[data-perm]").forEach(cb => { cb.checked = Boolean(perms[cb.dataset.perm]); });
         };
         box.querySelector("[data-act='save']").onclick = async () => {
@@ -201,6 +216,29 @@ export function renderTeamAccess(container, { db, can, toast }) {
           try { await api({ action: toggle.dataset.act, user_id: id }); msg("Done."); load(); }
           catch (e) { msg(e.message); }
         };
+        box.querySelector("[data-act='save-preset']").onclick = async () => {
+          const role = box.querySelector("[data-field='role']").value;
+          const permissions = {};
+          box.querySelectorAll("[data-perm]:checked").forEach(cb => { permissions[cb.dataset.perm] = true; });
+          try {
+            await api({ action: "save_preset", role, permissions,
+              require_2fa: box.querySelector("[data-field='require_2fa']").checked });
+            msg(`Saved as default for ${PRESETS[role]?.label || role} ✓ Future invites with this role get these ticks.`);
+            load();
+          } catch (e) { msg(e.message); }
+        };
+        box.querySelector("[data-act='delete']").onclick = async () => {
+          const email = userRow?.email || id;
+          const typed = prompt(`Delete ${email} permanently?\nThis removes their login and profile completely.\nType the email to confirm:`);
+          if (typed === null) return;
+          if (typed.trim().toLowerCase() !== String(email).toLowerCase()) { msg("Email did not match — delete cancelled."); return; }
+          if (!confirm(`Final confirm: delete ${email}? This cannot be undone.`)) return;
+          try {
+            const out = await api({ action: "delete", user_id: id });
+            msg(`Deleted ${out.deleted}. Also remove this email from the Cloudflare Zero Trust allowlist manually.`);
+            load();
+          } catch (e) { msg(e.message); }
+        };
       });
     } catch (e) {
       const setup = container.querySelector("#taSetup");
@@ -216,7 +254,8 @@ export function renderTeamAccess(container, { db, can, toast }) {
     const role = f.get("role");
     try {
       await api({ action: "invite", email: f.get("email"), role,
-        permissions: (PRESETS[role] || {}).perms || {}, require_2fa: f.get("require_2fa") === "on" });
+        ...(savedPresets[role] ? {} : { permissions: (PRESETS[role] || {}).perms || {} }),
+        require_2fa: f.get("require_2fa") === "on" });
       msg("Invite sent. Add this email to the Zero Trust allowlist too.");
       e.currentTarget.reset(); load();
     } catch (err) { msg(err.message); }

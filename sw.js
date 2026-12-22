@@ -2,7 +2,7 @@
    HTML: network-first (prices/stock always fresh online); offline -> /offline.html.
    Static assets: cache-first (URLs are versioned, e.g. style.css?v=20261223f).
    API / cross-origin: never cached. */
-const CACHE = "gadgethobe-shell-v20261223j";
+const CACHE = "gadgethobe-shell-v20261223k";
 const SHELL = [
   "/offline",
   "/manifest.webmanifest",
