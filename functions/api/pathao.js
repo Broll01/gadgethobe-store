@@ -1,3 +1,5 @@
+import { isAllowedOrigin, clientIp, checkRateLimit, jsonResponse } from "./_security.js";
+
 // Pathao Courier automation proxy for Gadgethobe ERP.
 // Secrets come ONLY from Cloudflare Pages env vars:
 //   PATHAO_CLIENT_ID, PATHAO_CLIENT_SECRET, PATHAO_USERNAME, PATHAO_PASSWORD
@@ -11,8 +13,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_ChfiKadNcHbDGy70Edyf8g_XL4N5QfQ";
 
 let tokenCache = { token: null, expiresAt: 0 };
 
-const json = (obj, status = 200) =>
-  new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+const json = (obj, status = 200, extra = {}) => jsonResponse(obj, status, extra);
 
 async function verifyCaller(request) {
   const auth = request.headers.get("authorization") || "";
@@ -94,6 +95,13 @@ async function resolveStoreId(env, base, token, supplied) {
 }
 
 export async function onRequestPost({ request, env }) {
+  if (!isAllowedOrigin(request)) {
+    return json({ ok: false, error: "Forbidden origin." }, 403);
+  }
+  const rl = checkRateLimit(`pathao:${clientIp(request)}`, 30, 60_000);
+  if (!rl.allowed) {
+    return json({ ok: false, error: "Rate limit exceeded." }, 429, { "retry-after": String(rl.retryAfter) });
+  }
   const caller = await verifyCaller(request);
   if (!caller) return json({ ok: false, error: "Unauthorized" }, 401);
 
