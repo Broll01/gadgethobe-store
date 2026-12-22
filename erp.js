@@ -321,7 +321,7 @@ async function renderMfa() {
     enrollFactorId = data.id;
     area.innerHTML = `
       <p style="margin-top:14px"><b>1.</b> Scan this QR code with Authy / Google Authenticator:</p>
-      <div style="text-align:center;margin:10px 0"><img alt="2FA QR code" src="${data.totp.qr_code}" style="width:190px;height:190px;background:#fff;padding:8px;border:1px solid var(--line);border-radius:12px"></div>
+      <div style="text-align:center;margin:10px 0"><img alt="2FA QR code" src="${data.totp.qr_code.startsWith("data:") ? data.totp.qr_code : "data:image/svg+xml;utf8," + encodeURIComponent(data.totp.qr_code)}" style="width:190px;height:190px;background:#fff;padding:8px;border:1px solid var(--line);border-radius:12px"></div>
       <p>Cannot scan? Add this secret manually in the app:<br><code style="word-break:break-all;font-size:12.5px">${esc(data.totp.secret)}</code></p>
       <p><b>2.</b> Enter the 6-digit code the app shows:</p>
       <form id="mfaVerifyForm">
