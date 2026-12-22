@@ -1,8 +1,8 @@
 /* Gadgethobe service worker — shell only.
    HTML: network-first (prices/stock always fresh online); offline -> /offline.html.
-   Static assets: cache-first (URLs are versioned, e.g. style.css?v=20261223b).
+   Static assets: cache-first (URLs are versioned, e.g. style.css?v=20261223f).
    API / cross-origin: never cached. */
-const CACHE = "gadgethobe-shell-v20261223b";
+const CACHE = "gadgethobe-shell-v20261223f";
 const SHELL = [
   "/offline",
   "/manifest.webmanifest",
@@ -11,8 +11,8 @@ const SHELL = [
   "/placeholder.svg",
   "/icon-192.svg",
   "/icon-512.svg",
-  "/style.css?v=20261223b",
-  "/ui-enhancements.js?v=20261223b"
+  "/style.css?v=20261223f",
+  "/ui-enhancements.js?v=20261223f"
 ];
 
 self.addEventListener("install", e => {

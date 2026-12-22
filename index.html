@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=20261223b">
+  <link rel="stylesheet" href="/style.css?v=20261223f">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.svg">
@@ -57,7 +57,7 @@
       </a>
       <form class="search" id="searchForm" autocomplete="off">
         <input id="searchInput" type="search" enterkeyhint="search" placeholder="Search smartwatches, earbuds, Anker, UGREEN..." aria-label="Search products" aria-expanded="false" aria-controls="searchSuggest" aria-autocomplete="list" role="combobox">
-        <button type="submit" aria-label="Search">⌕</button>
+        <span class="search-kbd" title="Press Ctrl+K for smart search">Ctrl K</span><button type="submit" aria-label="Search">⌕</button>
         <div id="searchSuggest" class="search-suggest" role="listbox" hidden></div>
       </form>
       <nav class="header-actions" aria-label="Primary">
@@ -211,6 +211,75 @@
           <div><span class="benefit-icon">⌖</span><span><b>Nationwide Delivery</b><small>Dhaka ৳60 · Outside ৳100</small></span></div>
           <div><span class="benefit-icon">⇄</span><span><b>Order Confirmation</b><small>Call/WhatsApp pre-dispatch</small></span></div>
           <div><span class="benefit-icon">♡</span><span><b>Direct Support</b><small><a href="https://wa.me/8801948807716" target="_blank" rel="noopener noreferrer">01948-807716</a></small></span></div>
+        </div>
+      </div>
+    </section>
+
+    
+    <!-- Interactive 3-Tap Gadget Finder + Delivery Calculator -->
+    <section class="section advisor-section" aria-label="Interactive gadget finder">
+      <div class="advisor-card reveal-item">
+        <div class="advisor-head">
+          <div>
+            <span class="eyebrow">Interactive advisor</span>
+            <h2>Find your gadget in 3 taps</h2>
+            <p>Pick a category, budget, and goal — we'll filter the catalog instantly.</p>
+          </div>
+          <div class="advisor-steps">
+            <span class="active">1. Type</span> › <span>2. Budget</span> › <span>3. Goal</span>
+          </div>
+        </div>
+        <div class="advisor-grid" id="advisorControls">
+          <div class="advisor-group">
+            <label>Category</label>
+            <div class="advisor-pills" data-adv-group="cat">
+              <button type="button" class="adv-pill active" data-val="All">Any</button>
+              <button type="button" class="adv-pill" data-val="Smart Watch">Smart Watch</button>
+              <button type="button" class="adv-pill" data-val="Audio">Audio</button>
+              <button type="button" class="adv-pill" data-val="Power Bank">Power Bank</button>
+              <button type="button" class="adv-pill" data-val="Chargers & Adapters">Charger</button>
+            </div>
+          </div>
+          <div class="advisor-group">
+            <label>Budget</label>
+            <div class="advisor-pills" data-adv-group="budget">
+              <button type="button" class="adv-pill active" data-val="0-999999">Any budget</button>
+              <button type="button" class="adv-pill" data-val="0-1000">Under ৳1,000</button>
+              <button type="button" class="adv-pill" data-val="1000-3000">৳1k – ৳3k</button>
+              <button type="button" class="adv-pill" data-val="3000-999999">৳3,000+</button>
+            </div>
+          </div>
+          <div class="advisor-group">
+            <label>Priority</label>
+            <div class="advisor-pills" data-adv-group="sort">
+              <button type="button" class="adv-pill active" data-val="featured">Best overall</button>
+              <button type="button" class="adv-pill" data-val="price-low">Lowest price</button>
+              <button type="button" class="adv-pill" data-val="price-high">Premium pick</button>
+            </div>
+          </div>
+        </div>
+        <div class="advisor-result">
+          <div class="advisor-result-copy">
+            <b id="advisorSummary">Showing best overall gadgets across all budgets</b>
+            <small id="advisorSub">Tap "Apply &amp; view matches" to jump right to your filtered picks.</small>
+          </div>
+          <button type="button" class="button button-primary" id="advisorApplyBtn">Apply &amp; view matches →</button>
+        </div>
+      </div>
+
+      <div class="cod-calc reveal-item" aria-label="Delivery and COD calculator">
+        <div>
+          <b id="codTitle">Inside Dhaka Delivery — ৳60 (Cash on Delivery)</b>
+          <small id="codDesc">Pay in cash when your parcel arrives. Confirmed by phone/WhatsApp before dispatch.</small>
+          <div class="cod-meta">
+            <span id="codChargeBadge">Charge: ৳60</span>
+            <span>•</span>
+            <span id="codCartHint">Synced live with your Cart</span>
+          </div>
+        </div>
+        <div class="cod-toggle" role="group" aria-label="Select delivery zone">
+          <button type="button" class="active" data-cod-zone="inside">Inside Dhaka (৳60)</button>
+          <button type="button" data-cod-zone="outside">Outside Dhaka (৳100)</button>
         </div>
       </div>
     </section>
@@ -604,6 +673,7 @@
       <div class="empty-cart-box"><p>Your cart is waiting for something good.</p><div class="empty-cart-chips"><button type="button" data-jump-category="Smart Watch">Smart Watches</button><button type="button" data-jump-category="Audio">Earbuds</button><button type="button" data-jump-category="Power Bank">Power Banks</button></div></div>
     </div>
     <div class="cart-bottom">
+      <div class="cart-progress-wrap" id="cartProgressWrap"><div class="cart-progress-label"><span id="cartProgressText">Add items for express COD confirmation</span><span id="cartProgressPct">0%</span></div><div class="cart-progress-track"><div class="cart-progress-bar" id="cartProgressBar"></div></div></div>
       <label class="area-label">Delivery area
         <select id="cartArea" aria-label="Delivery area">
           <option value="inside">Inside Dhaka — ৳60</option>
@@ -689,6 +759,25 @@
     <div id="compareBody" class="compare-table-wrap"></div>
   </dialog>
 
+  
+  <!-- Ctrl+K Smart Search Command Palette -->
+  <dialog id="cmdSearchDialog" class="cmd-dialog" aria-label="Quick product search">
+    <div class="cmd-top">
+      <span aria-hidden="true">⌕</span>
+      <input id="cmdSearchInput" type="search" placeholder="Search watches, earbuds, Anker, UGREEN..." autocomplete="off">
+      <button type="button" class="icon-button" id="cmdCloseBtn" aria-label="Close quick search">×</button>
+    </div>
+    <div class="cmd-trending">
+      <span>Trending:</span>
+      <button type="button" class="cmd-tag" data-cmd-q="Anker">Anker</button>
+      <button type="button" class="cmd-tag" data-cmd-q="AMOLED">AMOLED</button>
+      <button type="button" class="cmd-tag" data-cmd-q="ANC">ANC</button>
+      <button type="button" class="cmd-tag" data-cmd-q="GaN">GaN Charger</button>
+      <button type="button" class="cmd-tag" data-cmd-q="20000">20,000mAh</button>
+    </div>
+    <div class="cmd-results" id="cmdResults"></div>
+  </dialog>
+
   <div class="toast" id="toast" role="status"></div>
   <a class="wa-float" href="https://wa.me/8801948807716?text=Hello%20Gadgethobe" target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp 01948-807716">WhatsApp</a>
   <button type="button" id="backToTop" class="back-to-top" aria-label="Back to top">↑</button>
@@ -702,10 +791,10 @@
     <a href="/account" class="mobile-nav-item" data-nav="account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg><span>Account</span></a>
   </nav>
 
-  <script src="/config.js?v=20261223d"></script>
+  <script src="/config.js?v=20261223f"></script>
   <script src="/product-images.js?v=20261215r"></script>
-  <script type="module" src="/app.js?v=20261223c"></script>
-  <script src="/ui-enhancements.js?v=20261223b" defer></script>
-  <script src="/sw-register.js?v=20261223b" defer></script>
+  <script type="module" src="/app.js?v=20261223f"></script>
+  <script src="/ui-enhancements.js?v=20261223f" defer></script>
+  <script src="/sw-register.js?v=20261223f" defer></script>
 </body>
 </html>

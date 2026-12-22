@@ -78,7 +78,14 @@ export async function onRequestPost({ request, env }) {
     ...(rawEmail ? { email: maskEmail(rawEmail) } : {}),
     ...(rawAddress ? { address: maskAddress(rawAddress) } : {}),
   };
-  const history = Array.isArray(data.history) ? data.history : [];
+  const rawHistory = Array.isArray(data.history) ? data.history : [];
+  // Privacy: hide internal staff assignment notes from public tracking timeline
+  const history = rawHistory
+    .filter((h) => !/^assigned\s+to\b/i.test(String(h?.note || "").trim()))
+    .map(({ note, ...rest }) => {
+      const cleanNote = String(note || "").trim();
+      return /assigned\s+to\b/i.test(cleanNote) ? rest : { ...rest, ...(cleanNote ? { note: cleanNote } : {}) };
+    });
   const due = data.due != null
     ? Math.max(0, Number(data.due) || 0)
     : Math.max(0, Number(safeOrder.total || 0) - Number(safeOrder.total_paid || 0));

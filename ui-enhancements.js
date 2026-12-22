@@ -486,3 +486,203 @@
   }
   injectCompareButtons();
 })();
+
+/* ==================== INTERACTIVE EDITION (v20261223c) ==================== */
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // 1. Mouse-follow spotlight glow on promo cards
+  $$(".promo-tile, .mid-banner").forEach((card) => {
+    card.addEventListener("pointermove", (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
+      card.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100}%`);
+    });
+  });
+
+  // 2. Scroll-reveal entrance animation
+  const revealTargets = $$(".reveal-item, .section-heading, .step-card, .category-card");
+  revealTargets.forEach((el) => el.classList.add("reveal-item"));
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -30px 0px" });
+    revealTargets.forEach((el) => io.observe(el));
+  } else {
+    revealTargets.forEach((el) => el.classList.add("is-visible"));
+  }
+
+  // 3. Interactive "Find Your Gadget" 3-Tap Advisor
+  const advState = { cat: "All", budget: "0-999999", sort: "featured" };
+  const advLabels = {
+    "All": "all gadgets",
+    "Smart Watch": "smart watches",
+    "Audio": "audio gear",
+    "Power Bank": "power banks",
+    "Chargers & Adapters": "chargers & adapters",
+  };
+  const budgetLabels = {
+    "0-999999": "all budgets",
+    "0-1000": "under ৳1,000",
+    "1000-3000": "৳1,000 – ৳3,000",
+    "3000-999999": "৳3,000+",
+  };
+  const sortLabels = {
+    "featured": "best overall",
+    "price-low": "lowest price",
+    "price-high": "premium",
+  };
+  const advControls = $("#advisorControls");
+  if (advControls) {
+    advControls.addEventListener("click", (e) => {
+      const pill = e.target.closest(".adv-pill");
+      if (!pill) return;
+      const group = pill.closest("[data-adv-group]");
+      if (!group) return;
+      const key = group.getAttribute("data-adv-group");
+      advState[key] = pill.getAttribute("data-val");
+      group.querySelectorAll(".adv-pill").forEach((b) => b.classList.toggle("active", b === pill));
+      const sum = $("#advisorSummary");
+      if (sum) sum.textContent = `Showing ${sortLabels[advState.sort]} ${advLabels[advState.cat]} (${budgetLabels[advState.budget]})`;
+    });
+  }
+  const advApply = $("#advisorApplyBtn");
+  if (advApply) {
+    advApply.addEventListener("click", () => {
+      const catBtn = document.querySelector(`#categoryBar button[data-category="${CSS.escape(advState.cat)}"]`);
+      if (catBtn) catBtn.click();
+      const sortSel = $("#sortSelect");
+      if (sortSel) {
+        sortSel.value = advState.sort;
+        sortSel.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      const [minS, maxS] = advState.budget.split("-");
+      const min = Number(minS), max = Number(maxS);
+      const chip = $$("#priceChips .price-chip").find((c) => {
+        const cm = Number(c.getAttribute("data-price-min"));
+        const cx = Number(c.getAttribute("data-price-max"));
+        return cm === min && (cx === max || (max === 999999 && cx === 999999));
+      }) || $$("#priceChips .price-chip")[0];
+      if (chip) chip.click();
+      const prodSec = $("#products");
+      if (prodSec) prodSec.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  // 4. Interactive Delivery & COD Calculator synced with Cart Area
+  const codBtns = $$("[data-cod-zone]");
+  const cartArea = $("#cartArea");
+  function syncCodZone(zone) {
+    codBtns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-cod-zone") === zone));
+    const isOutside = zone === "outside";
+    const t = $("#codTitle"), d = $("#codDesc"), ch = $("#codChargeBadge");
+    if (t) t.textContent = isOutside ? "Outside Dhaka Delivery — ৳100 (Cash on Delivery)" : "Inside Dhaka Delivery — ৳60 (Cash on Delivery)";
+    if (d) d.textContent = isOutside ? "Nationwide courier dispatch after phone/WhatsApp confirmation." : "Fast Dhaka delivery. Pay in cash when your parcel arrives.";
+    if (ch) ch.textContent = isOutside ? "Charge: ৳100" : "Charge: ৳60";
+    if (cartArea && cartArea.value !== zone) {
+      cartArea.value = zone;
+      cartArea.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+  codBtns.forEach((b) => b.addEventListener("click", () => syncCodZone(b.getAttribute("data-cod-zone"))));
+  if (cartArea) cartArea.addEventListener("change", () => syncCodZone(cartArea.value));
+
+  // 5. Cart Order Progress Bar (live synced with #cartTotal)
+  const GOAL_AMOUNT = 3000;
+  function updateCartProgress() {
+    const totalEl = $("#cartTotal");
+    const bar = $("#cartProgressBar");
+    const txt = $("#cartProgressText");
+    const pctEl = $("#cartProgressPct");
+    if (!totalEl || !bar || !txt || !pctEl) return;
+    const subtotal = Number((totalEl.textContent || "").replace(/[^\d]/g, "")) || 0;
+    const pct = Math.min(100, Math.round((subtotal / GOAL_AMOUNT) * 100));
+    bar.style.width = `${pct}%`;
+    pctEl.textContent = `${pct}%`;
+    if (subtotal === 0) txt.textContent = "Add items to unlock priority confirmation";
+    else if (subtotal < GOAL_AMOUNT) txt.textContent = `Add ৳${(GOAL_AMOUNT - subtotal).toLocaleString("en-US")} more for priority dispatch`;
+    else txt.textContent = "Priority confirmation unlocked ✓";
+  }
+  const cartTotalEl = $("#cartTotal");
+  if (cartTotalEl && window.MutationObserver) {
+    new MutationObserver(updateCartProgress).observe(cartTotalEl, { childList: true, characterData: true, subtree: true });
+    updateCartProgress();
+  }
+
+  // 6. Ctrl+K Smart Search Command Palette
+  const cmdDialog = $("#cmdSearchDialog");
+  const cmdInput = $("#cmdSearchInput");
+  const cmdResults = $("#cmdResults");
+  const cmdClose = $("#cmdCloseBtn");
+
+  function renderCmdResults(q) {
+    if (!cmdResults) return;
+    const query = String(q || "").trim().toLowerCase();
+    const cards = $$("#productGrid .product-card");
+    const matches = cards.filter((c) => {
+      if (!query) return true;
+      return (c.textContent || "").toLowerCase().includes(query);
+    }).slice(0, 10);
+
+    if (!matches.length) {
+      cmdResults.innerHTML = `<div class="empty-state" style="padding:24px">No matches for "${esc(query)}". Try "Anker", "AMOLED", or "ANC".</div>`;
+      return;
+    }
+    cmdResults.innerHTML = matches.map((c, idx) => {
+      const name = (c.querySelector("h3")?.textContent || "Product").trim();
+      const brand = (c.querySelector(".product-brand")?.textContent || "").trim();
+      const cat = (c.querySelector(".product-category")?.textContent || "").trim();
+      const price = (c.querySelector(".price")?.textContent || "").trim();
+      return `<button type="button" class="cmd-result-item" data-cmd-idx="${idx}" data-cmd-name="${esc(name)}"><div><b>${esc(name)}</b><small>${esc(brand)} · ${esc(cat)}</small></div><span class="cmd-result-price">${esc(price)}</span></button>`;
+    }).join("");
+  }
+
+  function openCmd() {
+    if (!cmdDialog) return;
+    if (!cmdDialog.open) cmdDialog.showModal();
+    if (cmdInput) { cmdInput.value = ""; cmdInput.focus(); }
+    renderCmdResults("");
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openCmd();
+    }
+  });
+  const kbdBadge = $(".search-kbd");
+  if (kbdBadge) { kbdBadge.style.cursor = "pointer"; kbdBadge.addEventListener("click", openCmd); }
+  if (cmdClose && cmdDialog) cmdClose.addEventListener("click", () => cmdDialog.close());
+  if (cmdDialog) cmdDialog.addEventListener("click", (e) => { if (e.target === cmdDialog) cmdDialog.close(); });
+  if (cmdInput) cmdInput.addEventListener("input", (e) => renderCmdResults(e.target.value));
+  $$(".cmd-tag").forEach((tag) => {
+    tag.addEventListener("click", () => {
+      const q = tag.getAttribute("data-cmd-q") || "";
+      if (cmdInput) { cmdInput.value = q; cmdInput.focus(); }
+      renderCmdResults(q);
+    });
+  });
+  if (cmdResults) {
+    cmdResults.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-cmd-name]");
+      if (!btn) return;
+      const targetName = btn.getAttribute("data-cmd-name");
+      const mainSearch = $("#searchInput");
+      if (mainSearch) {
+        mainSearch.value = targetName;
+        mainSearch.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      if (cmdDialog) cmdDialog.close();
+      const prodSec = $("#products");
+      if (prodSec) prodSec.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+})();

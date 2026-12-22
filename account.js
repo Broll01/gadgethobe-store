@@ -81,23 +81,95 @@ $("#forgotBtn").onclick = async () => {
 
 $("#signOutBtn").onclick = async () => { await db.auth.signOut(); location.reload(); };
 
-function orderHTML(o) {
+
+function computeDueBreakdown(o) {
+  const subtotal = Number(o.subtotal ?? o.total ?? 0) || 0;
+  const delivery = Number(o.delivery_charge ?? (o.delivery_area === "outside" ? 100 : 60)) || 0;
+  const discount = Number(o.discount || 0) || 0;
+  const isOutside = String(o.delivery_area || "").toLowerCase() === "outside";
+  const baseTotal = Math.max(0, subtotal - discount + delivery);
+  const paid = o.total_paid != null ? Math.max(0, Number(o.total_paid) || 0) : 0;
+  const baseDue = Math.max(0, baseTotal - paid);
+  // Outside Dhaka courier COD / condition charge is 1% of the cash-on-delivery due amount
+  const codCharge = isOutside && baseDue > 0 ? Math.round(baseDue * 0.01) : 0;
+  const serverTotal = Number(o.total || baseTotal);
+  const finalDue = isOutside ? baseDue + codCharge : Math.max(0, serverTotal - paid);
+  return { subtotal, delivery, discount, isOutside, baseTotal, paid, codCharge, finalDue };
+}
+
+function bentoSegmentsHTML(status) {
+  const s = String(status || "").toLowerCase();
+  if (/cancel|return|fail/.test(s)) {
+    return `<div class="track-cancelled-banner">This order has been cancelled or returned. Contact WhatsApp 01948-807716 if you need help.</div>`;
+  }
+  let activeStep = 1;
+  if (/deliver|complete/.test(s)) activeStep = 4;
+  else if (/ship|dispatch|transit|courier|picked/.test(s)) activeStep = 3;
+  else if (/confirm|process|pack|ready/.test(s)) activeStep = 2;
+  const labels = ["Placed", "Confirmed", "On the Way", "Delivered"];
+  return `<div class="bento-segments" aria-label="Order progress">${labels.map((label, idx) => {
+    const n = idx + 1;
+    const cls = n < activeStep ? "done" : (n === activeStep ? "active" : "");
+    return `<div class="seg ${cls}">${label}${n < activeStep ? " ✓" : ""}</div>`;
+  }).join("")}</div>`;
+}
+
+function orderHTML(o, history = null) {
   const items = Array.isArray(o.items) ? o.items : [];
   const date = o.created_at ? new Date(o.created_at).toLocaleString("en-BD", { dateStyle: "medium", timeStyle: "short" }) : "";
-  return `<article class="order-card">
-    <div class="order-head"><b>${esc(o.order_number)}</b><span class="order-status status-${esc(o.status)}">${esc(statusLabel(o.status))}</span></div>
-    <p class="order-meta">${esc(date)} · ${esc(o.customer_name || "")} · ${esc(o.phone || "")}</p>
-    <ul class="order-items">${items.map(i => `<li>${esc(i.product_name || i.name || "Item")} × ${esc(i.quantity || 1)} — ${money(i.line_total ?? (Number(i.unit_price || 0) * Number(i.quantity || 1)))}</li>`).join("")}</ul>
-    <div class="order-totals">
-      <span>Subtotal <b>${money(o.subtotal ?? o.total)}</b></span>
-      <span>Delivery (${o.delivery_area === "outside" ? "Outside Dhaka" : "Inside Dhaka"}) <b>${money(o.delivery_charge)}</b></span>
-      ${Number(o.discount) > 0 ? `<span>Coupon discount${o.coupon ? " (" + esc(o.coupon) + ")" : ""} <b>− ${money(o.discount)}</b></span>` : ""}
-      <span>Total (COD) <b>${money(o.total)}</b></span>
-      ${o.total_paid != null ? `<span>Paid <b>${money(o.total_paid)}</b></span><span>Due <b>${money(Math.max(0, Number(o.total || 0) - Number(o.total_paid || 0)))}</b></span>` : ""}
+  const b = computeDueBreakdown(o);
+  const showHistory = Array.isArray(history) && history.length > 0;
+  return `<article class="bento-order">
+    <div class="bento-top">
+      <div class="bento-hero">
+        <div>
+          <div class="bento-eyebrow">${esc(o.order_number)}</div>
+          <h3 class="bento-status-title">${esc(statusLabel(o.status))}</h3>
+          <p class="bento-date">${esc(date)}</p>
+        </div>
+        <div class="bento-amount">
+          <small>${b.isOutside ? "Total Due (incl. 1% COD charge)" : "Cash on Delivery Due"}</small>
+          <b>${money(b.finalDue)}</b>
+        </div>
+      </div>
+
+      <div class="bento-info">
+        <div class="bento-kv"><small>Recipient</small><b>${esc(o.customer_name || "Customer")}${o.phone ? " · " + esc(o.phone) : ""}</b></div>
+        <div class="bento-kv"><small>Delivery Zone</small><b>${b.isOutside ? "Outside Dhaka" : "Inside Dhaka"} (${money(b.delivery)})</b></div>
+        ${o.address ? `<div class="bento-kv"><small>Delivery Address</small><b>${esc(o.address)}</b></div>` : ""}
+        ${o.courier ? `<div class="bento-kv"><small>Courier</small><b>${esc(o.courier)}${o.courier_status ? " · " + esc(o.courier_status) : ""}${o.consignment_id ? " · " + esc(o.consignment_id) : ""}</b></div>` : ""}
+        ${o.consignment_id && /pathao/i.test(o.courier || "") ? `<a class="inline-link bento-track-link" target="_blank" rel="noopener noreferrer" href="https://merchant.pathao.com/tracking?consignment_id=${encodeURIComponent(o.consignment_id)}&phone=${encodeURIComponent(o.phone || "")}">Track on Pathao →</a>` : ""}
+      </div>
     </div>
-    ${o.courier ? `<p class="order-meta">Courier: ${esc(o.courier)}${o.courier_status ? " · " + esc(o.courier_status) : ""}${o.consignment_id ? ` · Consignment ${esc(o.consignment_id)}` : ""}</p>` : ""}
-    ${o.consignment_id && /pathao/i.test(o.courier || "") ? `<p class="order-meta"><a class="inline-link" target="_blank" rel="noopener" href="https://merchant.pathao.com/tracking?consignment_id=${encodeURIComponent(o.consignment_id)}&phone=${encodeURIComponent(o.phone || "")}">Track on Pathao →</a></p>` : ""}
-    ${o.address ? `<p class="order-meta">Deliver to: ${esc(o.address)}</p>` : ""}
+
+    ${bentoSegmentsHTML(o.status)}
+
+    <div class="bento-card">
+      <h4>Order Items &amp; Payment Summary</h4>
+      <div class="bento-items">
+        ${items.map(i => `<div class="bento-item"><span>${esc(i.product_name || i.name || "Item")} × ${esc(i.quantity || 1)}</span><b>${money(i.line_total ?? (Number(i.unit_price || 0) * Number(i.quantity || 1)))}</b></div>`).join("")}
+      </div>
+      <div class="bento-summary">
+        <div class="bento-sum-row"><span>Subtotal</span><b>${money(b.subtotal)}</b></div>
+        ${b.discount > 0 ? `<div class="bento-sum-row discount"><span>Coupon discount${o.coupon ? " (" + esc(o.coupon) + ")" : ""}</span><b>− ${money(b.discount)}</b></div>` : ""}
+        <div class="bento-sum-row"><span>Delivery (${b.isOutside ? "Outside Dhaka" : "Inside Dhaka"})</span><b>${money(b.delivery)}</b></div>
+        ${b.paid > 0 ? `<div class="bento-sum-row paid"><span>Advance paid</span><b>− ${money(b.paid)}</b></div>` : ""}
+        ${b.isOutside ? `<div class="bento-sum-row cod"><span>Courier condition charge (1% COD)</span><b>+ ${money(b.codCharge)}</b></div>` : ""}
+        <div class="bento-sum-row total"><span>Total Due (COD)</span><b>${money(b.finalDue)}</b></div>
+      </div>
+      ${showHistory ? `
+        <div class="bento-updates">
+          <h4>Order Updates</h4>
+          ${history.map((h, idx) => `<div class="bento-upd ${idx === 0 ? "latest" : ""}">
+            <span class="bento-dot"></span>
+            <div class="bento-upd-body">
+              <b>${esc(statusLabel(h.status))}${h.sub_status ? " · " + esc(h.sub_status) : ""}</b>
+              ${h.note ? `<p>${esc(h.note)}</p>` : ""}
+            </div>
+            <small>${esc(new Date(h.created_at).toLocaleString("en-BD", { dateStyle: "medium", timeStyle: "short" }))}</small>
+          </div>`).join("")}
+        </div>` : ""}
+    </div>
   </article>`;
 }
 
@@ -152,8 +224,7 @@ if (TURNSTILE_SITE_KEY) {
     slot.appendChild(widget);
     const script = document.createElement("script");
     script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-    script.async = true;
-    script.defer = true;
+    script.async = true; script.defer = true;
     document.head.appendChild(script);
   }
 }
@@ -165,10 +236,7 @@ $("#trackForm").addEventListener("submit", async e => {
   const orderNumber = String(f.get("order_number") || "").trim().toUpperCase();
   const phone = String(f.get("phone") || "").trim();
   const turnstileToken = String(f.get("cf-turnstile-response") || "").trim();
-  if (TURNSTILE_SITE_KEY && !turnstileToken) {
-    msg.textContent = "Please complete the security check, then tap Track order again.";
-    return;
-  }
+  if (TURNSTILE_SITE_KEY && !turnstileToken) { msg.textContent = "Please complete the security check, then tap Track order again."; return; }
   // Preferred: /api/track (status + timeline + courier + due)
   try {
     const res = await fetch("/api/track", {
@@ -180,11 +248,7 @@ $("#trackForm").addEventListener("submit", async e => {
     if (res.status === 403) { msg.textContent = data.error || "Security check failed. Please try again."; return; }
     if (data.ok && data.order) {
       const hist = Array.isArray(data.history) ? data.history : [];
-      out.innerHTML = orderHTML(data.order) + (hist.length ? `
-        <h3>Order timeline</h3>
-        <ol class="track-timeline">${hist.map(h => `<li><b>${esc(statusLabel(h.status))}</b>${h.sub_status ? ` · ${esc(h.sub_status)}` : ""}
-          <small>${h.created_at ? new Date(h.created_at).toLocaleString("en-BD", { dateStyle: "medium", timeStyle: "short" }) : ""}</small>
-          ${h.note ? `<p>${esc(h.note)}</p>` : ""}</li>`).join("")}</ol>` : "");
+      out.innerHTML = orderHTML(data.order, hist);
       return;
     }
     if (res.status === 404) { msg.textContent = "No order found with that number + phone. Please check both, or WhatsApp 01948-807716."; return; }
