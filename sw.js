@@ -2,7 +2,7 @@
    HTML: network-first (prices/stock always fresh online); offline -> /offline.html.
    Static assets: cache-first (URLs are versioned, e.g. style.css?v=20261223f).
    API / cross-origin: never cached. */
-const CACHE = "gadgethobe-shell-v20261223f";
+const CACHE = "gadgethobe-shell-v20261223j";
 const SHELL = [
   "/offline",
   "/manifest.webmanifest",
@@ -39,6 +39,14 @@ self.addEventListener("fetch", e => {
   }
   const isStatic = /\.(?:css|js|svg|png|jpg|jpeg|webp|ico|webmanifest|woff2?)$/.test(url.pathname);
   if (!isStatic) return;
+  // ERP/Admin/permission code: network-first so access changes apply at once.
+  if (/\/(erp|admin|team-access)\.js$/.test(url.pathname)) {
+    e.respondWith(fetch(req).then(res => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+      return res;
+    }).catch(() => caches.match(req)));
+    return;
+  }
   e.respondWith(
     caches.match(req).then(hit => hit || fetch(req).then(res => {
       if (res.ok) {

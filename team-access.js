@@ -80,7 +80,10 @@ export function effectivePerms(profile) {
   if (!profile) return {};
   if (profile.role === "admin") return P(...ALL_PERMS);
   const stored = profile.permissions && typeof profile.permissions === "object" ? profile.permissions : null;
-  if (stored && Object.keys(stored).length) return stored;
+  // Stored permissions are authoritative once saved — even when empty
+  // (admin unticked everything). Only legacy manager/supervisor rows with
+  // never-saved {} keep the preset fallback.
+  if (stored && (Object.keys(stored).length || !["manager", "supervisor"].includes(profile.role))) return stored;
   return (PRESETS[profile.role] || {}).perms || {};
 }
 export const makeCan = profile => {

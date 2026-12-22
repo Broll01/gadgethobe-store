@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { makeCan, renderTeamAccess, agentOrderLock } from "/team-access.js?v=20261223i";
+import { makeCan, renderTeamAccess, agentOrderLock } from "/team-access.js?v=20261223j";
 
 const C = window.GADGETHOBE_CONFIG || {};
 const db = C.supabaseUrl && C.supabaseAnonKey ? createClient(C.supabaseUrl, C.supabaseAnonKey) : null;
@@ -149,6 +149,7 @@ function showApp() {
   loadNotices();
   loadCounts();
   loadOrders();
+  startProfileRefresh();
   startNewOrderPoll();
   startPtAutoSync();
 }
@@ -159,10 +160,32 @@ function applyRoleGating() {
     el.classList.toggle("hidden", !can(el.dataset.perm)));
   const orderGroup = $("#orderNavGroup");
   if (orderGroup) orderGroup.classList.toggle("hidden", !can("menu.orders"));
+  $("#orderNavToggle")?.classList.toggle("hidden", !can("menu.orders"));
   $("#pathaoBookBtn")?.classList.toggle("hidden", !can("orders.pathao_book"));
   const card = $("#teamAccessCard");
   if (card) renderTeamAccess(card, { db, can, toast });
   if (myProfile?.require_2fa) enforceRequired2fa();
+}
+let profileRefreshStarted = false;
+async function refreshMyProfile() {
+  if (!db || !user) return;
+  const { data } = await db.from("profiles")
+    .select("id,email,role,permissions,is_active,require_2fa").eq("id", user.id).single();
+  if (!data) return;
+  if (data.is_active === false) { showLogin("This account has been deactivated. Contact admin."); return; }
+  const before = JSON.stringify(myProfile?.permissions || {}) + userRole;
+  userRole = data.role; myProfile = data; can = makeCan(data);
+  if (before !== JSON.stringify(data.permissions || {}) + data.role) {
+    applyRoleGating();
+    if (VIEW_PERM[currentView] && !can(VIEW_PERM[currentView])) showView(currentView);
+    toast("Your access permissions were updated by admin.");
+  }
+}
+function startProfileRefresh() {
+  if (profileRefreshStarted) return; profileRefreshStarted = true;
+  setInterval(refreshMyProfile, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshMyProfile(); });
+  window.addEventListener("focus", refreshMyProfile);
 }
 async function enforceRequired2fa() {
   try {
@@ -1115,7 +1138,22 @@ async function openDetail(id) {
   window.scrollTo({ top: 0, behavior: "smooth" });
   loadTimeline(order.id);
 }
+const VIEW_PERM = { list:"menu.orders", detail:"menu.orders", edit:"menu.orders",
+  dashboard:"menu.dashboard", settings:"menu.settings", staff:"menu.staff",
+  coupons:"menu.coupons", notices:"menu.notices", pending:"menu.orders",
+  inventory:"menu.inventory", purchases:"menu.purchases", warranty:"menu.warranty",
+  accounts:"menu.accounts", targets:"menu.targets", calllog:"menu.calllog",
+  abandoned:"menu.abandoned", reviews:"menu.reviews" };
+let currentView = "list";
 function showView(name) {
+  const need = VIEW_PERM[name];
+  if (need && !can(need)) {
+    toast("This section is not assigned to you. Ask admin to enable it in Team & Access.", true);
+    if (name !== currentView) return;
+    name = can("menu.orders") ? "list" : can("menu.dashboard") ? "dashboard" : "settings";
+    if (VIEW_PERM[name] && !can(VIEW_PERM[name])) name = "settings";
+  }
+  currentView = name;
   $("#listView").classList.toggle("hidden", name !== "list");
   $("#detailView").classList.toggle("hidden", name !== "detail");
   $("#editView").classList.toggle("hidden", name !== "edit");
@@ -1366,6 +1404,7 @@ $("#orderNavToggle").onclick = () => {
 };
 document.querySelectorAll("[data-nav]").forEach(a =>
   a.addEventListener("click", e => {
+    if (a.dataset.perm && !can(a.dataset.perm)) { e.preventDefault(); toast("This section is not assigned to you.", true); return; }
     e.preventDefault();
     document.querySelectorAll("[data-nav]").forEach(x => x.classList.toggle("active", x === a));
     const nav = a.dataset.nav;
