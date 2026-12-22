@@ -9,27 +9,34 @@ const SUPABASE_ANON_KEY = "sb_publishable_ChfiKadNcHbDGy70Edyf8g_XL4N5QfQ";
 const ROLES = ["admin", "manager", "supervisor", "agent", "inventory", "developer", "viewer"];
 
 const json = (obj, status = 200) => jsonResponse(obj, status);
-const svcHeaders = key => ({ apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" });
+// New Supabase secret keys (sb_secret_...) are not JWTs: they go ONLY in the
+// apikey header. Legacy service_role JWTs (eyJ...) also need Bearer auth.
+const svcHeaders = key => ({
+  apikey: key,
+  ...(String(key || "").startsWith("eyJ") ? { authorization: `Bearer ${key}` } : {}),
+  "content-type": "application/json",
+});
 
 async function callerProfile(request, env) {
   const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
-  if (!token) return null;
+  if (!token) return { error: "no-token" };
   const uRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: { apikey: SUPABASE_ANON_KEY, authorization: `Bearer ${token}` },
   });
-  if (!uRes.ok) return null;
+  if (!uRes.ok) return { error: `user-fetch-${uRes.status}` };
   const user = await uRes.json().catch(() => null);
-  if (!user?.id) return null;
+  if (!user?.id) return { error: "user-no-id" };
   let aal = "aal1";
   try { aal = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal || "aal1"; } catch {}
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
   const pRes = await fetch(
     `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=id,email,role,permissions,is_active,require_2fa`,
     { headers: svcHeaders(key) });
-  if (!pRes.ok) return null;
+  if (!pRes.ok) return { error: `profile-fetch-${pRes.status}` };
   const rows = await pRes.json().catch(() => []);
   const profile = rows?.[0];
-  if (!profile || profile.is_active === false) return null;
+  if (!profile) return { error: "profile-not-found" };
+  if (profile.is_active === false) return { error: "profile-inactive" };
   return { user, profile, aal };
 }
 const can = (profile, key) =>
@@ -67,7 +74,9 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is not set in Cloudflare Pages env yet." }, 503);
   }
   const caller = await callerProfile(request, env);
-  if (!caller) return json({ ok: false, error: "Unauthorized or migration not applied yet." }, 401);
+  if (!caller || caller.error) {
+    return json({ ok: false, error: `Unauthorized (${caller?.error || "unknown"}). Sign in again; if it persists, check team-access-permissions.sql is applied and SUPABASE_SERVICE_ROLE_KEY is the Supabase Secret key.` }, 401);
+  }
   const { profile, aal } = caller;
   if (profile.require_2fa && aal !== "aal2") {
     return json({ ok: false, error: "2FA verification required for your account. Sign in again with your authenticator code." }, 403);
