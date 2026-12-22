@@ -58,7 +58,8 @@ async function patchProfile(env, id, patch) {
   });
   const rows = await res.json().catch(() => []);
   if (!res.ok) throw new Error(rows?.message || "Profile update failed — is team-access-permissions.sql applied?");
-  return rows?.[0] || null;
+  if (!rows?.[0]) throw new Error("Profile update matched no row (RLS/grant). Check service_role grants on profiles.");
+  return rows[0];
 }
 const cleanPerms = p => {
   const out = {};
@@ -158,6 +159,8 @@ export async function onRequestPost({ request, env }) {
           permissions: cleanPerms(body.permissions), require_2fa: Boolean(body.require_2fa) };
         if (patch.role === "admin" && profile.role !== "admin")
           return json({ ok: false, error: "Only the owner admin can grant admin." }, 403);
+        if (targetId === profile.id && patch.role !== before.role)
+          return json({ ok: false, error: "You cannot change your own role (lockout protection). Ask another admin." }, 400);
       } else {
         patch = { is_active: action === "reactivate" };
         // Ban/unban in Auth so deactivated users cannot sign in at all.
@@ -166,7 +169,19 @@ export async function onRequestPost({ request, env }) {
           body: JSON.stringify({ ban_duration: action === "deactivate" ? "876000h" : "none" }),
         });
       }
-      const after = await patchProfile(env, targetId, patch);
+      let after = await patchProfile(env, targetId, patch);
+      if (action === "update") {
+        // Re-read and verify persistence before claiming success.
+        const vRes = await fetch(
+          `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(targetId)}&select=id,email,role,permissions,is_active,require_2fa`,
+          { headers: svcHeaders(key) });
+        const verified = (await vRes.json().catch(() => []))?.[0];
+        if (!verified || verified.role !== patch.role ||
+            Object.keys(verified.permissions || {}).length !== Object.keys(patch.permissions).length ||
+            Boolean(verified.require_2fa) !== patch.require_2fa)
+          return json({ ok: false, error: "Save did not persist in database. Check profiles grants/RLS for service_role." }, 500);
+        after = verified;
+      }
       await audit(env, profile.id, targetId, action, before, patch);
       return json({ ok: true, user: after });
     }

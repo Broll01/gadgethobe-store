@@ -131,9 +131,15 @@ export function renderTeamAccess(container, { db, can, toast }) {
     return out;
   }
   function permCheckboxes(perms) {
-    return PERM_GROUPS.map(([group, items]) => `
-      <fieldset style="border:1px solid #e8ebf1;border-radius:10px;margin:10px 0;padding:10px 14px">
-        <legend style="font-size:12px;font-weight:700;padding:0 6px">${esc(group)}</legend>
+    return `<div style="display:flex;gap:8px;margin:4px 0 2px">
+        <button type="button" data-act="all-on" class="btn btn-ghost button" style="font-size:12px;padding:6px 10px">✓ Select all groups</button>
+        <button type="button" data-act="all-off" class="btn btn-ghost button" style="font-size:12px;padding:6px 10px">✕ Clear all groups</button>
+      </div>` + PERM_GROUPS.map(([group, items], gi) => `
+      <fieldset data-group="${gi}" style="border:1px solid #e8ebf1;border-radius:10px;margin:10px 0;padding:10px 14px">
+        <legend style="font-size:12px;font-weight:700;padding:0 6px">${esc(group)}
+          <button type="button" data-group-on="${gi}" class="btn btn-ghost button" style="font-size:11px;padding:2px 8px;margin-left:8px">Select all</button>
+          <button type="button" data-group-off="${gi}" class="btn btn-ghost button" style="font-size:11px;padding:2px 8px">Clear</button>
+        </legend>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px">
         ${items.map(([k, label]) => `<label style="font-size:13px;display:flex;gap:7px;align-items:center"><input type="checkbox" data-perm="${k}" ${perms[k] ? "checked" : ""}> ${esc(label)}</label>`).join("")}
         </div></fieldset>`).join("");
@@ -160,6 +166,13 @@ export function renderTeamAccess(container, { db, can, toast }) {
         </details>`).join("");
       list.querySelectorAll("details[data-user]").forEach(box => {
         const id = box.dataset.user;
+        const userRow = users.find(u => u.id === id);
+        if (userRow) box.querySelector("[data-field='role']").value = userRow.role;
+        const setGroup = (gi, val) => box.querySelectorAll(`fieldset[data-group="${gi}"] [data-perm]`).forEach(cb => { cb.checked = val; });
+        box.querySelectorAll("[data-group-on]").forEach(b => b.onclick = () => setGroup(b.dataset.groupOn, true));
+        box.querySelectorAll("[data-group-off]").forEach(b => b.onclick = () => setGroup(b.dataset.groupOff, false));
+        box.querySelector("[data-act='all-on']").onclick = () => box.querySelectorAll("[data-perm]").forEach(cb => { cb.checked = true; });
+        box.querySelector("[data-act='all-off']").onclick = () => box.querySelectorAll("[data-perm]").forEach(cb => { cb.checked = false; });
         box.querySelector("[data-act='apply-preset']").onclick = () => {
           const role = box.querySelector("[data-field='role']").value;
           const perms = (PRESETS[role] || {}).perms || {};
@@ -168,11 +181,17 @@ export function renderTeamAccess(container, { db, can, toast }) {
         box.querySelector("[data-act='save']").onclick = async () => {
           const permissions = {};
           box.querySelectorAll("[data-perm]:checked").forEach(cb => { permissions[cb.dataset.perm] = true; });
+          const btn = box.querySelector("[data-act='save']");
+          btn.disabled = true; btn.textContent = "Saving…";
           try {
-            await api({ action: "update", user_id: id, role: box.querySelector("[data-field='role']").value,
+            const out = await api({ action: "update", user_id: id, role: box.querySelector("[data-field='role']").value,
               permissions, require_2fa: box.querySelector("[data-field='require_2fa']").checked });
-            msg("Access saved."); load();
-          } catch (e) { msg(e.message); }
+            const savedCount = Object.keys(out.user?.permissions || {}).length;
+            if (savedCount !== Object.keys(permissions).length) throw new Error("Save did not persist on server — please retry.");
+            msg("Access saved ✓"); await load();
+            const reopened = list.querySelector(`details[data-user="${id}"]`);
+            if (reopened) reopened.open = true;
+          } catch (e) { msg(e.message); btn.disabled = false; btn.textContent = "Save access"; }
         };
         const toggle = box.querySelector("[data-act='deactivate'],[data-act='reactivate']");
         toggle.onclick = async () => {
