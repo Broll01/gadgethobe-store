@@ -106,7 +106,8 @@ export function renderTeamAccess(container, { db, can, toast }) {
   container.innerHTML = `
     <h3 style="margin:0 0 6px">👥 Team &amp; Access</h3>
     <p style="color:#6b7280;font-size:13px;margin:0 0 14px">Invite team members, assign role preset + sidebar menus + permissions, require 2FA per user, or deactivate access.
-    New members also need their email added to the Cloudflare Zero Trust allowlist to open ERP/Admin pages.</p>
+    New members also need their email added to the Cloudflare Zero Trust allowlist to open ERP/Admin pages.
+    ⚠️ Invite link is single-use: the member must open it directly from the email (no preview/forward first), then set a password on the accept page. If it expires, invite the same email again — a fresh password-set email is sent automatically.</p>
     <div id="taSetup" style="display:none;background:#fff7e6;border:1px solid #f0d48a;border-radius:10px;padding:12px;font-size:13px;margin-bottom:14px"></div>
     <form id="taInvite" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
       <input name="email" type="email" required placeholder="team member email" style="flex:1;min-width:220px;padding:10px;border:1px solid #e8ebf1;border-radius:8px">

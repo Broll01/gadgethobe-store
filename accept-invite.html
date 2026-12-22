@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Accept Invite — Gadgethobe Team</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="favicon.svg">
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:linear-gradient(150deg,#0b2e2a,#0e3a34 45%,#10243e);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .card{background:#fff;border-radius:20px;max-width:420px;width:100%;padding:34px 30px;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+  .logo{font-size:26px;font-weight:800;color:#0b2e2a}.logo span{color:#16a34a}
+  h1{font-size:20px;margin:18px 0 6px;color:#10243e} p{color:#5b6b7c;font-size:14px;line-height:1.55;margin:0 0 16px}
+  label{font-size:13px;font-weight:600;color:#10243e;display:block;margin:14px 0 6px}
+  input{width:100%;padding:12px 14px;border:1.5px solid #dbe3ec;border-radius:10px;font-size:15px}
+  input:focus{outline:none;border-color:#16a34a}
+  button{width:100%;margin-top:20px;padding:13px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
+  button:disabled{opacity:.6;cursor:wait}
+  .msg{border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.5;margin-top:16px;display:none}
+  .err{background:#fff1f1;border:1px solid #f3c2c2;color:#8c1d1d}.ok{background:#eefaf1;border:1px solid #bfe6cc;color:#14532d}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">Gadget <span>হবে</span></div>
+  <h1>Welcome to the team 👋</h1>
+  <p id="intro">Set your password to activate your Gadgethobe ERP account. / আপনার Gadgethobe ERP অ্যাকাউন্ট চালু করতে পাসওয়ার্ড সেট করুন।</p>
+  <form id="form" style="display:none">
+    <label for="pw">New password (min 8 characters)</label>
+    <input id="pw" type="password" autocomplete="new-password" minlength="8" required>
+    <label for="pw2">Confirm password</label>
+    <input id="pw2" type="password" autocomplete="new-password" minlength="8" required>
+    <button id="btn" type="submit">Set password &amp; open ERP</button>
+  </form>
+  <div class="msg" id="msg"></div>
+</div>
+<script src="config.js"></script>
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+const C = window.GADGETHOBE_CONFIG || {};
+const db = createClient(C.supabaseUrl, C.supabaseAnonKey);
+const form = document.getElementById("form"), msg = document.getElementById("msg"), btn = document.getElementById("btn");
+const show = (text, ok) => { msg.textContent = text; msg.className = "msg " + (ok ? "ok" : "err"); msg.style.display = "block"; };
+
+// Expired / already-used invite link lands here with an error hash.
+const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+if (hash.get("error") || hash.get("error_code")) {
+  show("This invite link has expired or was already used. Please ask your admin to send a new invite, then open the newest email link directly (do not preview it first). / এই invite link-এর মেয়াদ শেষ বা আগেই ব্যবহার হয়ে গেছে। Admin-কে নতুন invite পাঠাতে বলুন, তারপর সবচেয়ে নতুন email-এর link সরাসরি খুলুন।", false);
+} else {
+  // supabase-js parses invite tokens from the URL hash into a session.
+  const { data: { session } } = await db.auth.getSession();
+  if (session) { form.style.display = "block"; }
+  else {
+    db.auth.onAuthStateChange((_e, s) => { if (s) form.style.display = "block"; });
+    setTimeout(async () => {
+      const { data: { session: s2 } } = await db.auth.getSession();
+      if (!s2) show("No active invite session found. Open the invite link from your email directly, or ask your admin to re-invite you. / Invite session পাওয়া যায়নি। Email-এর link সরাসরি খুলুন, অথবা admin-কে আবার invite পাঠাতে বলুন।", false);
+    }, 2500);
+  }
+}
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  const pw = document.getElementById("pw").value, pw2 = document.getElementById("pw2").value;
+  if (pw.length < 8) return show("Password must be at least 8 characters.", false);
+  if (pw !== pw2) return show("Passwords do not match. / দুটি পাসওয়ার্ড মিলছে না।", false);
+  btn.disabled = true; btn.textContent = "Saving…";
+  const { error } = await db.auth.updateUser({ password: pw });
+  if (error) { btn.disabled = false; btn.textContent = "Set password & open ERP"; return show(error.message, false); }
+  show("Password set! Opening ERP… / পাসওয়ার্ড সেট হয়েছে! ERP খুলছে…", true);
+  setTimeout(() => location.replace("/erp"), 900);
+});
+</script>
+</body>
+</html>

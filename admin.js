@@ -1,5 +1,5 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
-import {makeCan,renderTeamAccess,maskPhone,maskAddress} from "/team-access.js?v=20261223g";
+import {makeCan,renderTeamAccess,maskPhone,maskAddress} from "/team-access.js?v=20261223h";
 const C=window.GADGETHOBE_CONFIG||{}, db=C.supabaseUrl&&C.supabaseAnonKey?createClient(C.supabaseUrl,C.supabaseAnonKey):null;
 const $=s=>document.querySelector(s), money=n=>"৳"+Number(n||0).toLocaleString("en-BD");
 let user=null;let myProfile=null;let can=()=>false;

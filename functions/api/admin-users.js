@@ -107,12 +107,25 @@ export async function onRequestPost({ request, env }) {
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ ok: false, error: "Valid email required." }, 400);
       if (role === "admin" && profile.role !== "admin")
         return json({ ok: false, error: "Only the owner admin can invite another admin." }, 403);
-      const res = await fetch(`${SUPABASE_URL}/auth/v1/invite`, {
+      const redirectTo = encodeURIComponent("https://gadgethobe.com/accept-invite.html");
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/invite?redirect_to=${redirectTo}`, {
         method: "POST", headers: svcHeaders(key),
         body: JSON.stringify({ email, data: { role } }),
       });
-      const invited = await res.json().catch(() => ({}));
-      if (!res.ok || !invited.id) throw new Error(invited.msg || invited.message || "Invite failed (user may already exist).");
+      let invited = await res.json().catch(() => ({}));
+      if (!res.ok || !invited.id) {
+        // Existing user (e.g. first invite link expired): find them and send a
+        // password-set (recovery) email landing on the same accept page.
+        const aRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?per_page=200`, { headers: svcHeaders(key) });
+        const aData = await aRes.json().catch(() => ({}));
+        const existing = (aData.users || []).find(u => (u.email || "").toLowerCase() === email);
+        if (!existing) throw new Error(invited.msg || invited.message || "Invite failed.");
+        const rRes = await fetch(`${SUPABASE_URL}/auth/v1/recover?redirect_to=${redirectTo}`, {
+          method: "POST", headers: svcHeaders(key), body: JSON.stringify({ email }),
+        });
+        if (!rRes.ok) throw new Error("User exists but re-invite email failed. Delete the user in Supabase Auth and invite again.");
+        invited = existing;
+      }
       const patch = { email, role, permissions: cleanPerms(body.permissions),
         require_2fa: Boolean(body.require_2fa), is_active: true };
       // Profile row may be created by trigger; upsert to be safe.
