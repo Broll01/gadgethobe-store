@@ -2,11 +2,19 @@ import { isAllowedOrigin, clientIp, checkRateLimit, jsonResponse } from "./_secu
 
 // Team & Access administration. Service role key lives ONLY in Cloudflare
 // Pages env (SUPABASE_SERVICE_ROLE_KEY, added by owner). Caller must hold
-// users.invite / users.permissions (admin role always qualifies) and, when
+// ONLY the Super Admin (Mahmud: role super_admin, or legacy admin row with
+// his email until migration) may manage Team & Access. Core users.*
+// permissions are never assignable to anyone else and are stripped from
+// every save. When
 // their profile require_2fa is on, present an aal2 session.
 const SUPABASE_URL = "https://lrwydvlilwrqlsflrvxf.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_ChfiKadNcHbDGy70Edyf8g_XL4N5QfQ";
-const ROLES = ["admin", "manager", "supervisor", "agent", "inventory", "developer", "viewer"];
+const OWNER_EMAIL = "mhoque.agl@gmail.com";
+const ROLES = ["manager", "supervisor", "agent", "inventory", "developer", "viewer"]; // assignable only; admin/super_admin never assignable
+const CORE_PERMS = ["users.invite", "users.permissions", "users.delete"];
+const isSuper = p => Boolean(p) && (p.role === "super_admin" ||
+  (p.role === "admin" && String(p.email || "").toLowerCase() === OWNER_EMAIL));
+const isProtected = p => isSuper(p) || p?.role === "admin" || p?.role === "super_admin";
 
 const json = (obj, status = 200) => jsonResponse(obj, status);
 // New Supabase secret keys (sb_secret_...) are not JWTs: they go ONLY in the
@@ -39,8 +47,10 @@ async function callerProfile(request, env) {
   if (profile.is_active === false) return { error: "profile-inactive" };
   return { user, profile, aal };
 }
-const can = (profile, key) =>
-  profile.role === "admin" || profile.permissions?.[key] === true;
+const can = (profile, key) => isSuper(profile) ||
+  (!CORE_PERMS.includes(key) && profile.permissions?.[key] === true);
+const requireSuper = profile => isSuper(profile)
+  ? null : json({ ok: false, error: "Only the Super Admin can manage Team & Access." }, 403);
 
 async function audit(env, actor, target, action, oldV, newV) {
   try {
@@ -70,7 +80,8 @@ async function fetchRolePresets(env) {
 }
 const cleanPerms = p => {
   const out = {};
-  if (p && typeof p === "object") for (const [k, v] of Object.entries(p)) if (v === true && /^[a-z]+\.[a-z_]+$/.test(k)) out[k] = true;
+  if (p && typeof p === "object") for (const [k, v] of Object.entries(p))
+    if (v === true && /^[a-z]+\.[a-z_]+$/.test(k) && !CORE_PERMS.includes(k)) out[k] = true;
   return out;
 };
 
@@ -95,8 +106,7 @@ export async function onRequestPost({ request, env }) {
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
   try {
     if (action === "list") {
-      if (!can(profile, "users.invite") && !can(profile, "users.permissions"))
-        return json({ ok: false, error: "No permission to view team." }, 403);
+      const deny = requireSuper(profile); if (deny) return deny;
       const res = await fetch(
         `${SUPABASE_URL}/rest/v1/profiles?role=neq.customer&select=id,email,role,permissions,is_active,require_2fa&order=created_at.asc`,
         { headers: svcHeaders(key) });
@@ -109,18 +119,15 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, users: rows.map(r => ({ ...r, email: r.email || emailById[r.id] || "" })) });
     }
     if (action === "get_presets") {
-      if (!can(profile, "users.invite") && !can(profile, "users.permissions"))
-        return json({ ok: false, error: "No permission to view team." }, 403);
+      const deny = requireSuper(profile); if (deny) return deny;
       const presets = await fetchRolePresets(env);
+      if (presets) { delete presets.admin; delete presets.super_admin; }
       return json({ ok: true, presets: presets || {}, table_missing: presets === null });
     }
     if (action === "save_preset") {
-      if (!can(profile, "users.permissions"))
-        return json({ ok: false, error: "No users.permissions permission." }, 403);
+      const deny = requireSuper(profile); if (deny) return deny;
       const role = ROLES.includes(body.role) ? body.role : null;
       if (!role) return json({ ok: false, error: "Valid role required." }, 400);
-      if (role === "admin" && profile.role !== "admin")
-        return json({ ok: false, error: "Only the owner admin can save the admin preset." }, 403);
       const row = { role, permissions: cleanPerms(body.permissions),
         require_2fa: Boolean(body.require_2fa), updated_at: new Date().toISOString() };
       const res = await fetch(`${SUPABASE_URL}/rest/v1/role_presets?on_conflict=role`, {
@@ -135,8 +142,7 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, preset: rows[0] });
     }
     if (action === "delete") {
-      if (!can(profile, "users.permissions"))
-        return json({ ok: false, error: "No users.permissions permission." }, 403);
+      const deny = requireSuper(profile); if (deny) return deny;
       const targetId = String(body.user_id || "");
       if (!targetId) return json({ ok: false, error: "user_id required." }, 400);
       if (targetId === profile.id)
@@ -146,8 +152,8 @@ export async function onRequestPost({ request, env }) {
         { headers: svcHeaders(key) });
       const before = (await beforeRes.json().catch(() => []))?.[0] || null;
       if (!before) return json({ ok: false, error: "User not found." }, 404);
-      if (before.role === "admin")
-        return json({ ok: false, error: "Owner admin cannot be deleted." }, 403);
+      if (isProtected(before))
+        return json({ ok: false, error: "Super Admin / admin cannot be deleted." }, 403);
       await audit(env, profile.id, targetId, "delete", before, null);
       const aRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(targetId)}`, {
         method: "DELETE", headers: svcHeaders(key),
@@ -164,12 +170,12 @@ export async function onRequestPost({ request, env }) {
         note: "Also remove this email from the Cloudflare Zero Trust allowlist manually." });
     }
     if (action === "invite") {
-      if (!can(profile, "users.invite")) return json({ ok: false, error: "No users.invite permission." }, 403);
+      const deny = requireSuper(profile); if (deny) return deny;
       const email = String(body.email || "").trim().toLowerCase();
+      if (["admin", "super_admin"].includes(body.role))
+        return json({ ok: false, error: "Admin / Super Admin role cannot be assigned to anyone." }, 403);
       const role = ROLES.includes(body.role) ? body.role : "agent";
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ ok: false, error: "Valid email required." }, 400);
-      if (role === "admin" && profile.role !== "admin")
-        return json({ ok: false, error: "Only the owner admin can invite another admin." }, 403);
       const redirectTo = encodeURIComponent("https://gadgethobe.com/accept-invite.html");
       const res = await fetch(`${SUPABASE_URL}/auth/v1/invite?redirect_to=${redirectTo}`, {
         method: "POST", headers: svcHeaders(key),
@@ -229,8 +235,7 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, user_id: invited.id, user: verified });
     }
     if (["update", "deactivate", "reactivate"].includes(action)) {
-      if (!can(profile, "users.permissions"))
-        return json({ ok: false, error: "No users.permissions permission." }, 403);
+      const deny = requireSuper(profile); if (deny) return deny;
       const targetId = String(body.user_id || "");
       if (!targetId) return json({ ok: false, error: "user_id required." }, 400);
       if (targetId === profile.id && action !== "update")
@@ -240,16 +245,20 @@ export async function onRequestPost({ request, env }) {
         { headers: svcHeaders(key) });
       const before = (await beforeRes.json().catch(() => []))?.[0] || null;
       if (!before) return json({ ok: false, error: "User not found." }, 404);
-      if (before.role === "admin" && profile.role !== "admin")
-        return json({ ok: false, error: "Only the owner admin can change an admin." }, 403);
+      if (action !== "update" && isProtected(before))
+        return json({ ok: false, error: "Super Admin / admin cannot be deactivated." }, 403);
+      if (action === "update" && isProtected(before) && targetId !== profile.id && before.role === "super_admin")
+        return json({ ok: false, error: "Super Admin cannot be changed." }, 403);
       let patch;
       if (action === "update") {
         patch = { role: ROLES.includes(body.role) ? body.role : before.role,
           permissions: cleanPerms(body.permissions), require_2fa: Boolean(body.require_2fa) };
-        if (patch.role === "admin" && profile.role !== "admin")
-          return json({ ok: false, error: "Only the owner admin can grant admin." }, 403);
+        if (["admin", "super_admin"].includes(body.role) && !isProtected(before))
+          return json({ ok: false, error: "Admin / Super Admin role cannot be assigned to anyone." }, 403);
+        if (isProtected(before)) patch.role = before.role; // protected row keeps its role
+        if (targetId === profile.id) patch.require_2fa = before.require_2fa;
         if (targetId === profile.id && patch.role !== before.role)
-          return json({ ok: false, error: "You cannot change your own role (lockout protection). Ask another admin." }, 400);
+          return json({ ok: false, error: "You cannot change your own role (lockout protection)." }, 400);
       } else {
         patch = { is_active: action === "reactivate" };
         // Ban/unban in Auth so deactivated users cannot sign in at all.

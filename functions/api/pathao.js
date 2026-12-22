@@ -35,9 +35,9 @@ async function verifyCaller(request) {
   }
   const prof = rows?.[0];
   const role = prof?.role;
-  if (!["admin", "manager", "supervisor", "agent", "inventory"].includes(role)) return null;
+  if (!["super_admin", "admin", "manager", "supervisor", "agent", "inventory"].includes(role)) return null;
   if (prof.is_active === false) return null;
-  const canBook = role === "admin" || prof.permissions?.["orders.pathao_book"] === true
+  const canBook = role === "super_admin" || role === "admin" || prof.permissions?.["orders.pathao_book"] === true
     || (!prof.permissions && ["manager", "supervisor", "inventory"].includes(role));
   return { id: user.id, email: user.email, role, canBook };
 }

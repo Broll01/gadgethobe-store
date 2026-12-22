@@ -1,6 +1,8 @@
 // Shared Team & Access permission model for ERP + Admin panel.
 // Permissions are stored on profiles.permissions (jsonb object of true values).
-// Role is a preset label; admin role always has every permission.
+// Mahmud is the only Super Admin (role super_admin; legacy admin row with
+// his email counts until DB migration). Nobody else can hold core team
+// permissions (users.*) — stripped here and again server-side.
 // Before the SQL migration is applied, fallback presets by role keep the
 // current behaviour (admin/supervisor full, agent restricted).
 export const PERM_GROUPS = [
@@ -50,9 +52,17 @@ export const PERM_GROUPS = [
 ];
 export const ALL_PERMS = PERM_GROUPS.flatMap(([, items]) => items.map(([k]) => k));
 const P = (...keys) => Object.fromEntries(keys.map(k => [k, true]));
+export const OWNER_EMAIL = "mhoque.agl@gmail.com";
+export const CORE_PERMS = ["users.invite", "users.permissions", "users.delete"];
+export const isSuperAdmin = p => Boolean(p) && (p.role === "super_admin" ||
+  (p.role === "admin" && String(p.email || "").toLowerCase() === OWNER_EMAIL));
+export const isProtectedRow = u => isSuperAdmin(u) || u?.role === "admin";
+export const roleLabel = u => isSuperAdmin(u) ? "Super Admin" :
+  ({ admin: "Admin", manager: "Manager", supervisor: "Supervisor", agent: "Agent",
+     inventory: "Inventory", developer: "Developer", viewer: "Viewer" }[u?.role] || u?.role || "");
 export const PRESETS = {
-  admin: { label: "Admin (owner)", perms: P(...ALL_PERMS) },
-  manager: { label: "Manager", perms: P(...ALL_PERMS.filter(k => !["users.permissions", "backup.export", "products.delete", "orders.delete"].includes(k))) },
+  super_admin: { label: "Super Admin", perms: P(...ALL_PERMS) },
+  manager: { label: "Manager", perms: P(...ALL_PERMS.filter(k => !["users.invite", "users.permissions", "backup.export", "products.delete", "orders.delete"].includes(k))) },
   supervisor: { label: "Supervisor", perms: P(...ALL_PERMS.filter(k => !["users.permissions", "users.invite", "backup.export", "products.delete"].includes(k))) },
   agent: { label: "Agent", perms: P(
     "menu.orders", "menu.dashboard", "menu.inventory", "menu.warranty", "menu.staff",
@@ -78,13 +88,15 @@ export const PRESETS = {
 };
 export function effectivePerms(profile) {
   if (!profile) return {};
-  if (profile.role === "admin") return P(...ALL_PERMS);
+  if (isSuperAdmin(profile)) return P(...ALL_PERMS);
+  const cap = perms => Object.fromEntries(Object.entries(perms || {}).filter(([k, v]) => v && !CORE_PERMS.includes(k)));
+  if (profile.role === "admin") return cap(P(...ALL_PERMS));
   const stored = profile.permissions && typeof profile.permissions === "object" ? profile.permissions : null;
   // Stored permissions are authoritative once saved — even when empty
   // (admin unticked everything). Only legacy manager/supervisor rows with
   // never-saved {} keep the preset fallback.
-  if (stored && (Object.keys(stored).length || !["manager", "supervisor"].includes(profile.role))) return stored;
-  return (PRESETS[profile.role] || {}).perms || {};
+  if (stored && (Object.keys(stored).length || !["manager", "supervisor"].includes(profile.role))) return cap(stored);
+  return cap((PRESETS[profile.role] || {}).perms || {});
 }
 export const makeCan = profile => {
   const perms = effectivePerms(profile);
@@ -115,7 +127,7 @@ export function renderTeamAccess(container, { db, can, toast }) {
     <form id="taInvite" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
       <input name="email" type="email" required placeholder="team member email" style="flex:1;min-width:220px;padding:10px;border:1px solid #e8ebf1;border-radius:8px">
       <select name="role" style="padding:10px;border:1px solid #e8ebf1;border-radius:8px">
-        ${Object.entries(PRESETS).filter(([k]) => k !== "supervisor").map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}
+        ${Object.entries(PRESETS).filter(([k]) => !["super_admin", "admin", "supervisor"].includes(k)).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}
       </select>
       <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="require_2fa"> Require 2FA</label>
       <button class="btn btn-primary button button-primary" type="submit">Invite</button>
@@ -145,7 +157,9 @@ export function renderTeamAccess(container, { db, can, toast }) {
           <button type="button" data-group-off="${gi}" class="btn btn-ghost button" style="font-size:11px;padding:2px 8px">Clear</button>
         </legend>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px">
-        ${items.map(([k, label]) => `<label style="font-size:13px;display:flex;gap:7px;align-items:center"><input type="checkbox" data-perm="${k}" ${perms[k] ? "checked" : ""}> ${esc(label)}</label>`).join("")}
+        ${items.map(([k, label]) => CORE_PERMS.includes(k)
+          ? `<label style="font-size:13px;display:flex;gap:7px;align-items:center;color:#9ca3af"><input type="checkbox" disabled> ${esc(label)} (Super Admin only)</label>`
+          : `<label style="font-size:13px;display:flex;gap:7px;align-items:center"><input type="checkbox" data-perm="${k}" ${perms[k] ? "checked" : ""}> ${esc(label)}</label>`).join("")}
         </div></fieldset>`).join("");
   }
   let savedPresets = {}, presetsTableMissing = false;
@@ -165,18 +179,21 @@ export function renderTeamAccess(container, { db, can, toast }) {
       if (!users.length) { list.innerHTML = "<p style='font-size:13px;color:#6b7280'>No team users yet.</p>"; return; }
       list.innerHTML = users.map(u => `
         <details style="border:1px solid #e8ebf1;border-radius:12px;padding:12px 16px;margin-bottom:10px" data-user="${esc(u.id)}">
-          <summary style="cursor:pointer;font-size:14px"><b>${esc(u.email || u.id)}</b> · ${esc(u.role)} ${u.is_active === false ? "· <span style='color:#c0392b'>deactivated</span>" : ""} ${u.require_2fa ? "· 2FA required" : ""}</summary>
+          <summary style="cursor:pointer;font-size:14px"><b>${esc(u.email || u.id)}</b> · ${esc(roleLabel(u))} ${u.is_active === false ? "· <span style='color:#c0392b'>deactivated</span>" : ""} ${u.require_2fa ? "· 2FA required" : ""}</summary>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0">
             <label style="font-size:13px">Role preset
               <select data-field="role" style="padding:8px;border:1px solid #e8ebf1;border-radius:8px">
-                ${Object.entries(PRESETS).map(([k, v]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${v.label}</option>`).join("")}
+                ${isProtectedRow(u) ? `<option value="${esc(u.role)}" selected>${esc(roleLabel(u))}</option>` : ""}
+                ${Object.entries(PRESETS).filter(([k]) => !["super_admin", "admin"].includes(k)).map(([k, v]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${v.label}</option>`).join("")}
               </select></label>
             <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" data-field="require_2fa" ${u.require_2fa ? "checked" : ""}> Require 2FA for this user</label>
-            <button type="button" data-act="apply-preset" class="btn btn-ghost button">Apply preset ticks</button>
+            ${isProtectedRow(u)
+              ? `<span style="font-size:12px;color:#6b7280">🔒 ${esc(roleLabel(u))} — full access, cannot be changed, deactivated or deleted here.</span>`
+              : `<button type="button" data-act="apply-preset" class="btn btn-ghost button">Apply preset ticks</button>
             <button type="button" data-act="save" class="btn btn-primary button button-primary">Save access</button>
             <button type="button" data-act="save-preset" class="btn btn-ghost button" title="Save current ticks as default for the selected role">Save as default for this role</button>
             <button type="button" data-act="${u.is_active === false ? "reactivate" : "deactivate"}" class="btn btn-ghost button">${u.is_active === false ? "Reactivate" : "Deactivate"}</button>
-            <button type="button" data-act="delete" class="btn button" style="background:#c0392b;color:#fff;border-color:#c0392b">Delete user</button>
+            <button type="button" data-act="delete" class="btn button" style="background:#c0392b;color:#fff;border-color:#c0392b">Delete user</button>`}
           </div>
           ${permCheckboxes(effectivePerms(u))}
         </details>`).join("");
@@ -184,19 +201,20 @@ export function renderTeamAccess(container, { db, can, toast }) {
         const id = box.dataset.user;
         const userRow = users.find(u => u.id === id);
         if (userRow) box.querySelector("[data-field='role']").value = userRow.role;
+        if (isProtectedRow(userRow)) box.querySelectorAll("select,input,button").forEach(el => { el.disabled = true; });
         const setGroup = (gi, val) => box.querySelectorAll(`fieldset[data-group="${gi}"] [data-perm]`).forEach(cb => { cb.checked = val; });
         box.querySelectorAll("[data-group-on]").forEach(b => b.onclick = () => setGroup(b.dataset.groupOn, true));
         box.querySelectorAll("[data-group-off]").forEach(b => b.onclick = () => setGroup(b.dataset.groupOff, false));
         box.querySelector("[data-act='all-on']").onclick = () => box.querySelectorAll("[data-perm]").forEach(cb => { cb.checked = true; });
         box.querySelector("[data-act='all-off']").onclick = () => box.querySelectorAll("[data-perm]").forEach(cb => { cb.checked = false; });
-        box.querySelector("[data-act='apply-preset']").onclick = () => {
+        box.querySelector("[data-act='apply-preset']") && (box.querySelector("[data-act='apply-preset']").onclick = () => {
           const role = box.querySelector("[data-field='role']").value;
           const perms = presetPerms(role);
           box.querySelector("[data-field='require_2fa']").checked =
             savedPresets[role] ? Boolean(savedPresets[role].require_2fa) : box.querySelector("[data-field='require_2fa']").checked;
           box.querySelectorAll("[data-perm]").forEach(cb => { cb.checked = Boolean(perms[cb.dataset.perm]); });
-        };
-        box.querySelector("[data-act='save']").onclick = async () => {
+        });
+        box.querySelector("[data-act='save']") && (box.querySelector("[data-act='save']").onclick = async () => {
           const permissions = {};
           box.querySelectorAll("[data-perm]:checked").forEach(cb => { permissions[cb.dataset.perm] = true; });
           const btn = box.querySelector("[data-act='save']");
@@ -210,13 +228,13 @@ export function renderTeamAccess(container, { db, can, toast }) {
             const reopened = list.querySelector(`details[data-user="${id}"]`);
             if (reopened) reopened.open = true;
           } catch (e) { msg(e.message); btn.disabled = false; btn.textContent = "Save access"; }
-        };
+        });
         const toggle = box.querySelector("[data-act='deactivate'],[data-act='reactivate']");
-        toggle.onclick = async () => {
+        if (toggle) toggle.onclick = async () => {
           try { await api({ action: toggle.dataset.act, user_id: id }); msg("Done."); load(); }
           catch (e) { msg(e.message); }
         };
-        box.querySelector("[data-act='save-preset']").onclick = async () => {
+        box.querySelector("[data-act='save-preset']") && (box.querySelector("[data-act='save-preset']").onclick = async () => {
           const role = box.querySelector("[data-field='role']").value;
           const permissions = {};
           box.querySelectorAll("[data-perm]:checked").forEach(cb => { permissions[cb.dataset.perm] = true; });
@@ -226,8 +244,8 @@ export function renderTeamAccess(container, { db, can, toast }) {
             msg(`Saved as default for ${PRESETS[role]?.label || role} ✓ Future invites with this role get these ticks.`);
             load();
           } catch (e) { msg(e.message); }
-        };
-        box.querySelector("[data-act='delete']").onclick = async () => {
+        });
+        box.querySelector("[data-act='delete']") && (box.querySelector("[data-act='delete']").onclick = async () => {
           const email = userRow?.email || id;
           const typed = prompt(`Delete ${email} permanently?\nThis removes their login and profile completely.\nType the email to confirm:`);
           if (typed === null) return;
@@ -238,7 +256,7 @@ export function renderTeamAccess(container, { db, can, toast }) {
             msg(`Deleted ${out.deleted}. Also remove this email from the Cloudflare Zero Trust allowlist manually.`);
             load();
           } catch (e) { msg(e.message); }
-        };
+        });
       });
     } catch (e) {
       const setup = container.querySelector("#taSetup");

@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { makeCan, renderTeamAccess, agentOrderLock } from "/team-access.js?v=20261223k";
+import { makeCan, renderTeamAccess, agentOrderLock } from "/team-access.js?v=20261223l";
 
 const C = window.GADGETHOBE_CONFIG || {};
 const db = C.supabaseUrl && C.supabaseAnonKey ? createClient(C.supabaseUrl, C.supabaseAnonKey) : null;
@@ -117,7 +117,7 @@ async function roleCheck() {
     let { data } = await db.from("profiles").select("id,email,role,permissions,is_active,require_2fa").eq("id", user.id).single();
     if (!data) { const r = await db.from("profiles").select("role").eq("id", user.id).single(); data = r.data; }
     if (data?.is_active === false) { showLogin("This account has been deactivated. Contact admin."); return; }
-    if (["admin", "manager", "supervisor", "agent", "inventory", "developer", "viewer"].includes(data?.role)) {
+    if (["super_admin", "admin", "manager", "supervisor", "agent", "inventory", "developer", "viewer"].includes(data?.role)) {
       userRole = data.role; myProfile = data; can = makeCan(data); showApp(); return;
     }
     showLogin("This account does not have ERP access.");
@@ -141,7 +141,7 @@ function showApp() {
   $("#userName").textContent = name;
   $("#userEmail").textContent = email;
   $("#userAvatar").textContent = (name[0] || "A").toUpperCase();
-  $("#userRole").textContent = userRole;
+  $("#userRole").textContent = userRole === "super_admin" ? "Super Admin" : userRole;
   applyRoleGating();
   buildStatusRadios();
   fillStatusSelects();
