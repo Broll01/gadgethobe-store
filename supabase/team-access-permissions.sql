@@ -5,6 +5,10 @@
 -- helper functions and NEW permissive policies with distinct names; it does
 -- not drop existing policies. Restrictive MFA AAL policies stay untouched.
 -- After verifying with test users, old broad policies can be tightened.
+-- Corrected 2026-12-23 against live schema diagnostics: profiles has
+-- id/role/full_name/created_at/phone/address/delivery_area; orders has no
+-- owner column. This migration never references an order owner column, and guards optional tables/columns so a missing
+-- optional object cannot roll back the whole migration.
 
 alter table public.profiles add column if not exists permissions jsonb not null default '{}'::jsonb;
 alter table public.profiles add column if not exists is_active boolean not null default true;
@@ -24,7 +28,8 @@ begin
 exception when duplicate_object then null;
 end $$;
 
-create or replace function public.my_profile()
+drop function if exists public.my_profile();
+create function public.my_profile()
 returns public.profiles language sql stable security definer set search_path = public as $$
   select * from public.profiles where id = auth.uid()
 $$;
