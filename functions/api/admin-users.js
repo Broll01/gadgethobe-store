@@ -129,15 +129,36 @@ export async function onRequestPost({ request, env }) {
       }
       const patch = { email, role, permissions: cleanPerms(body.permissions),
         require_2fa: Boolean(body.require_2fa), is_active: true };
-      // Profile row may be created by trigger; upsert to be safe.
-      const up = await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
-        method: "POST",
-        headers: { ...svcHeaders(key), prefer: "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify({ id: invited.id, ...patch }),
+      // Assign profile explicitly: PATCH existing row (trigger creates it as
+      // customer), INSERT if missing, then verify. PostgREST upsert without
+      // on_conflict silently no-opped here, leaving role=customer.
+      let saved = null;
+      const pRes2 = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(invited.id)}`, {
+        method: "PATCH",
+        headers: { ...svcHeaders(key), prefer: "return=representation" },
+        body: JSON.stringify(patch),
       });
-      if (!up.ok) { const e = await up.json().catch(() => ({})); throw new Error(e.message || "Profile save failed."); }
+      const pRows = await pRes2.json().catch(() => []);
+      if (pRes2.ok && pRows?.[0]) saved = pRows[0];
+      else if (pRes2.ok) {
+        const iRes = await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
+          method: "POST",
+          headers: { ...svcHeaders(key), prefer: "return=representation" },
+          body: JSON.stringify({ id: invited.id, ...patch }),
+        });
+        const iRows = await iRes.json().catch(() => []);
+        if (!iRes.ok || !iRows?.[0]) throw new Error(iRows?.message || "Profile insert failed.");
+        saved = iRows[0];
+      } else throw new Error(pRows?.message || `Profile save failed (${pRes2.status}).`);
+      const vRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(invited.id)}&select=id,email,role,permissions,is_active,require_2fa`,
+        { headers: svcHeaders(key) });
+      const verified = (await vRes.json().catch(() => []))?.[0];
+      if (!verified || verified.role !== role || verified.email !== email ||
+          Object.keys(verified.permissions || {}).length !== Object.keys(patch.permissions).length)
+        throw new Error(`Invite sent but profile assignment did not persist (role=${verified?.role || "missing"}). Check profiles grants for service_role, then invite again.`);
       await audit(env, profile.id, invited.id, "invite", null, patch);
-      return json({ ok: true, user_id: invited.id });
+      return json({ ok: true, user_id: invited.id, user: verified });
     }
     if (["update", "deactivate", "reactivate"].includes(action)) {
       if (!can(profile, "users.permissions"))
