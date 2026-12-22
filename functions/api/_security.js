@@ -73,15 +73,11 @@ export async function verifyTurnstile(token, ip, env) {
     });
     const out = await res.json().catch(() => null);
     if (!out?.success) {
-      // TEMP DIAGNOSTIC (remove once Turnstile verified working): surface
-      // Cloudflare error-codes so the failure cause is visible. Codes are
-      // not secrets (e.g. invalid-input-secret, timeout-or-duplicate).
       const codes = Array.isArray(out?.["error-codes"]) ? out["error-codes"] : [];
       if (codes.includes("timeout-or-duplicate")) {
-        return { ok: false, enforced: true, error: "Security check expired or already used. Please wait for a fresh check, then try again. (code: timeout-or-duplicate)" };
+        return { ok: false, enforced: true, error: "Security check expired or already used. Please wait for a fresh check, then try again." };
       }
-      const suffix = codes.length ? ` (code: ${codes.join(", ")})` : " (code: none returned)";
-      return { ok: false, enforced: true, error: `Security check failed. Please try again.${suffix}` };
+      return { ok: false, enforced: true, error: "Security check failed. Please try again." };
     }
     return { ok: true, enforced: true };
   } catch {
