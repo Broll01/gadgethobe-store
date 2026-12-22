@@ -288,6 +288,8 @@ $("#checkoutForm").addEventListener("submit",async e=>{
   if(!/^01\d{9}$/.test(phone)){fail("Please enter a valid Bangladesh phone number (01XXXXXXXXX).");return}
   if(addressRaw.length<8){fail("Please enter your full delivery address.");return}
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){fail("Please check your email address.");return}
+  const turnstileSiteKey=String(window.GADGETHOBE_CONFIG?.turnstileSiteKey||"").trim();
+  if(turnstileSiteKey&&!String(form.get("cf-turnstile-response")||"").trim()){fail("Please complete the security check above, then place your order again.");return}
   if(!supabase){fail("Ordering is temporarily unavailable.");return}
   let orderPlaced=false;checkoutBusy=true;btn.disabled=true;btn.textContent="Submitting...";
   try{
@@ -327,7 +329,7 @@ $("#checkoutForm").addEventListener("submit",async e=>{
     orderPlaced=true;btn.disabled=true;btn.textContent="Order placed ✓";const sa=$("#orderSuccessActions");if(sa){sa.hidden=false;sa.style.display="flex"}
     toast(`Order received! Reference: ${conf.order_number}`);
   }catch(err){console.warn("Checkout:",err);fail(err?.message?`Could not submit your order: ${err.message}`:"Could not submit your order. Please try again.")}
-  finally{checkoutBusy=false;if(!orderPlaced){btn.disabled=false;btn.textContent="Place order →"}}
+  finally{checkoutBusy=false;try{window.turnstile?.reset()}catch(_){}if(!orderPlaced){btn.disabled=false;btn.textContent="Place order →"}}
 });
 $("#year").textContent=new Date().getFullYear();
 (function initQuery(){const q=new URLSearchParams(location.search);if(q.get("q"))$("#searchInput").value=q.get("q");if(q.get("category"))category=q.get("category");document.querySelectorAll("[data-category]").forEach(x=>x.classList.toggle("active",x.dataset.category===category));})();

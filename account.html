@@ -81,6 +81,7 @@
 <form id="trackForm" class="account-form">
 <label>Order number<input name="order_number" required placeholder="GH…" autocomplete="off"></label>
 <label>Phone number<input name="phone" required pattern="01[0-9]{9}" placeholder="01XXXXXXXXX" inputmode="tel" autocomplete="tel"></label>
+<div id="turnstileTrack" class="cf-turnstile-slot" hidden></div>
 <button class="button button-primary">Track order</button>
 <p class="form-message" id="trackMessage" role="status"></p>
 </form>
@@ -90,7 +91,7 @@
 <footer class="footer"><a class="brand brand-footer" href="/"><img class="brand-logo" src="/logo.svg" alt="Gadget হবে"></a>
 <p>Contact: <a href="https://wa.me/8801948807716" target="_blank" rel="noopener noreferrer">WhatsApp 01948-807716</a> · <a href="mailto:hello@gadgethobe.com">hello@gadgethobe.com</a></p>
 <nav class="footer-links"><a href="/delivery">Delivery</a><a href="/returns">Returns &amp; refunds</a><a href="/warranty">Warranty</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></footer>
-<script src="/config.js?v=20261215r"></script>
-<script type="module" src="/account.js?v=20261216c"></script>
+<script src="/config.js?v=20261223c"></script>
+<script type="module" src="/account.js?v=20261223c"></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){});});}</script>
 </body></html>

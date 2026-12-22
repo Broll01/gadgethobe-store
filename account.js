@@ -139,19 +139,45 @@ $("#profileForm").addEventListener("submit", async e => {
   msg.textContent = error ? error.message : "Saved — checkout will prefill these details.";
 });
 
+// Turnstile widget for guest tracking (only when a site key is configured).
+const TURNSTILE_SITE_KEY = String(C.turnstileSiteKey || "").trim();
+if (TURNSTILE_SITE_KEY) {
+  const slot = $("#turnstileTrack");
+  if (slot) {
+    slot.hidden = false;
+    const widget = document.createElement("div");
+    widget.className = "cf-turnstile";
+    widget.setAttribute("data-sitekey", TURNSTILE_SITE_KEY);
+    widget.setAttribute("data-theme", "light");
+    slot.appendChild(widget);
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    script.async = true;
+    script.defer = true;
+    document.head.appendChild(script);
+  }
+}
+
 $("#trackForm").addEventListener("submit", async e => {
   e.preventDefault();
   const f = new FormData(e.currentTarget), msg = $("#trackMessage"), out = $("#trackResult");
   msg.textContent = ""; out.innerHTML = "";
   const orderNumber = String(f.get("order_number") || "").trim().toUpperCase();
   const phone = String(f.get("phone") || "").trim();
+  const turnstileToken = String(f.get("cf-turnstile-response") || "").trim();
+  if (TURNSTILE_SITE_KEY && !turnstileToken) {
+    msg.textContent = "Please complete the security check, then tap Track order again.";
+    return;
+  }
   // Preferred: /api/track (status + timeline + courier + due)
   try {
     const res = await fetch("/api/track", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ order_number: orderNumber, phone }),
+      body: JSON.stringify({ order_number: orderNumber, phone, turnstile_token: turnstileToken }),
     });
     const data = await res.json().catch(() => ({}));
+    try { window.turnstile?.reset(); } catch (_) {}
+    if (res.status === 403) { msg.textContent = data.error || "Security check failed. Please try again."; return; }
     if (data.ok && data.order) {
       const hist = Array.isArray(data.history) ? data.history : [];
       out.innerHTML = orderHTML(data.order) + (hist.length ? `
