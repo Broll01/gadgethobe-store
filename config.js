@@ -4,5 +4,5 @@ window.GADGETHOBE_CONFIG = {
   supabaseUrl: "https://lrwydvlilwrqlsflrvxf.supabase.co",
   supabaseAnonKey: "sb_publishable_ChfiKadNcHbDGy70Edyf8g_XL4N5QfQ",
   // Cloudflare Turnstile site key (public). Empty = Turnstile off.
-  turnstileSiteKey: ""
+  turnstileSiteKey: "0x4AAAAAAG9Bgepo--ChE_TH"
 };
