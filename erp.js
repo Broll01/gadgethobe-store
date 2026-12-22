@@ -319,9 +319,20 @@ async function renderMfa() {
     const { data, error: enError } = await db.auth.mfa.enroll({ factorType: "totp", friendlyName: "Gadgethobe ERP" });
     if (enError) { area.innerHTML = `<p class="form-msg error">${esc(enError.message)}</p>`; return; }
     enrollFactorId = data.id;
+    // Supabase may return qr_code as raw SVG or as a data URI whose SVG is
+    // unencoded (quotes would break the img src attribute) — normalize both.
+    const rawQr = String(data.totp.qr_code || "");
+    let qrSrc = rawQr;
+    if (/^data:image\/svg\+xml/i.test(rawQr)) {
+      let svg = rawQr.slice(rawQr.indexOf(",") + 1);
+      try { svg = decodeURIComponent(svg); } catch (_) {}
+      qrSrc = "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+    } else if (!/^data:image\/(png|jpe?g|gif|webp)/i.test(rawQr)) {
+      qrSrc = "data:image/svg+xml;utf8," + encodeURIComponent(rawQr);
+    }
     area.innerHTML = `
       <p style="margin-top:14px"><b>1.</b> Scan this QR code with Authy / Google Authenticator:</p>
-      <div style="text-align:center;margin:10px 0"><img alt="2FA QR code" src="${data.totp.qr_code.startsWith("data:") ? data.totp.qr_code : "data:image/svg+xml;utf8," + encodeURIComponent(data.totp.qr_code)}" style="width:190px;height:190px;background:#fff;padding:8px;border:1px solid var(--line);border-radius:12px"></div>
+      <div style="text-align:center;margin:10px 0"><img alt="2FA QR code" src="${qrSrc}" style="width:190px;height:190px;background:#fff;padding:8px;border:1px solid var(--line);border-radius:12px"></div>
       <p>Cannot scan? Add this secret manually in the app:<br><code style="word-break:break-all;font-size:12.5px">${esc(data.totp.secret)}</code></p>
       <p><b>2.</b> Enter the 6-digit code the app shows:</p>
       <form id="mfaVerifyForm">
