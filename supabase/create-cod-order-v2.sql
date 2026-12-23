@@ -37,7 +37,7 @@ begin
       'unit_price',v_product.price,'quantity',v_qty,'line_total',v_product.price*v_qty);
   end loop;
   if v_subtotal <= 0 or v_subtotal > 1000000 then raise exception 'Invalid order total.'; end if;
-  v_order_number := 'GH' || to_char(now(),'YYMMDDHH24MISS') || upper(substr(md5(random()::text),1,4));
+  v_order_number := public.generate_gh_order_number(v_area);
   insert into public.orders(order_number,customer_name,phone,address,email,items,subtotal,
     delivery_area,delivery_charge,total,payment_method,payment_status,status)
   values(v_order_number,v_name,v_phone,v_address,v_email,v_items,v_subtotal,v_area,v_charge,
