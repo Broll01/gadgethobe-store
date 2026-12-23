@@ -1,5 +1,5 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
-import {makeCan,renderTeamAccess,maskPhone,maskAddress} from "/team-access.js?v=20261223l";
+import {makeCan,renderTeamAccess,maskPhone,maskAddress} from "/team-access.js?v=20261223m";
 const C=window.GADGETHOBE_CONFIG||{}, db=C.supabaseUrl&&C.supabaseAnonKey?createClient(C.supabaseUrl,C.supabaseAnonKey):null;
 const $=s=>document.querySelector(s), money=n=>"৳"+Number(n||0).toLocaleString("en-BD");
 let user=null;let myProfile=null;let can=()=>false;
@@ -8,7 +8,7 @@ async function mfaGate(){try{const {data,error}=await db.auth.mfa.getAuthenticat
 async function roleCheck(){if(!db){$("#loginMessage").textContent="Add your Supabase project settings in config.js first.";return}const {data:{session}}=await db.auth.getSession();if(session){user=session.user;if(await mfaGate())return;let {data}=await db.from("profiles").select("id,email,role,permissions,is_active,require_2fa").eq("id",user.id).single();
 if(!data){const r=await db.from("profiles").select("role").eq("id",user.id).single();data=r.data}
 if(data?.is_active===false){$("#loginMessage").textContent="This account has been deactivated. Contact admin.";return}
-if(data&&data.role!=="customer"){myProfile=data;can=makeCan(data);
+if(data&&data.role!=="customer"){myProfile=data;can=makeCan(data);if(!can("access.admin")){$("#loginMessage").textContent="This account does not have Admin panel access. Contact Super Admin.";$("#loginPanel").classList.remove("hidden");return}
 if(data.require_2fa){try{const{data:aal}=await db.auth.mfa.getAuthenticatorAssuranceLevel();const{data:factors}=await db.auth.mfa.listFactors();const verified=(factors?.totp||[]).some(f=>f.status==="verified");if(aal?.currentLevel!=="aal2"&&!verified){$("#loginMessage").textContent="Admin requires 2FA for your account. Open ERP → Settings → Manage 2FA to set it up first.";return}}catch{}}
 showDashboard();return}}$("#loginPanel").classList.remove("hidden")}
 function showDashboard(){$("#loginPanel").classList.add("hidden");$("#dashboard").classList.remove("hidden");

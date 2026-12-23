@@ -6,7 +6,10 @@
 // Before the SQL migration is applied, fallback presets by role keep the
 // current behaviour (admin/supervisor full, agent restricted).
 export const PERM_GROUPS = [
-  ["Sidebar menu", [
+  ["Panel access", [
+    ["access.erp", "ERP panel access"], ["access.admin", "Admin panel access"],
+  ]],
+  ["ERP sidebar menu", [
     ["menu.dashboard", "Dashboard"], ["menu.orders", "Order Manage"],
     ["menu.inventory", "Inventory"], ["menu.purchases", "Purchases & Suppliers"],
     ["menu.warranty", "Warranty Claims"], ["menu.accounts", "Accounts"],
@@ -23,7 +26,7 @@ export const PERM_GROUPS = [
     ["orders.export", "Export orders CSV"], ["orders.pathao_book", "Book on Pathao (inventory)"],
     ["customers.view_contact", "See customer phone / address"],
   ]],
-  ["Products (Admin panel)", [
+  ["Admin panel", [
     ["products.view", "View products"], ["products.create", "Add product"],
     ["products.edit", "Edit product"], ["products.delete", "Delete product"],
     ["products.cost_price", "See / edit cost price"],
@@ -62,9 +65,10 @@ export const roleLabel = u => isSuperAdmin(u) ? "Super Admin" :
      inventory: "Inventory", developer: "Developer", viewer: "Viewer" }[u?.role] || u?.role || "");
 export const PRESETS = {
   super_admin: { label: "Super Admin", perms: P(...ALL_PERMS) },
-  manager: { label: "Manager", perms: P(...ALL_PERMS.filter(k => !["users.invite", "users.permissions", "backup.export", "products.delete", "orders.delete"].includes(k))) },
-  supervisor: { label: "Supervisor", perms: P(...ALL_PERMS.filter(k => !["users.permissions", "users.invite", "backup.export", "products.delete"].includes(k))) },
+  manager: { label: "Manager", perms: P("access.erp","access.admin",...ALL_PERMS.filter(k => !["users.invite", "users.permissions", "backup.export", "products.delete", "orders.delete"].includes(k))) },
+  supervisor: { label: "Supervisor", perms: P("access.erp","access.admin",...ALL_PERMS.filter(k => !["users.permissions", "users.invite", "backup.export", "products.delete"].includes(k))) },
   agent: { label: "Agent", perms: P(
+    "access.erp",
     "menu.orders", "menu.dashboard", "menu.inventory", "menu.warranty", "menu.staff",
     "menu.targets", "menu.calllog", "menu.coupons", "menu.notices", "menu.abandoned",
     "menu.reviews", "menu.settings",
@@ -73,16 +77,19 @@ export const PRESETS = {
     "targets.view", "calllog.view", "calllog.edit", "abandoned.view",
     "reviews.moderate", "staff.view") },
   inventory: { label: "Inventory", perms: P(
+    "access.erp", "access.admin",
     "menu.orders", "menu.dashboard", "menu.inventory", "menu.purchases", "menu.warranty",
     "menu.settings", "menu.admin",
     "orders.view", "orders.edit", "orders.pathao_book", "customers.view_contact",
     "inventory.view", "inventory.adjust", "purchases.view", "purchases.create",
     "suppliers.manage", "warranty.manage", "products.view") },
   developer: { label: "Developer (limited)", perms: P(
+    "access.erp", "access.admin",
     "menu.dashboard", "menu.admin", "menu.settings",
     "products.view", "products.create", "products.edit",
     "orders.view", "reports.view") },
   viewer: { label: "Viewer (read-only)", perms: P(
+    "access.erp",
     "menu.dashboard", "menu.orders", "menu.inventory", "menu.settings",
     "orders.view", "inventory.view", "products.view", "reports.view") },
 };

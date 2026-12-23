@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { makeCan, renderTeamAccess, agentOrderLock } from "/team-access.js?v=20261223l";
+import { makeCan, renderTeamAccess, agentOrderLock } from "/team-access.js?v=20261223m";
 
 const C = window.GADGETHOBE_CONFIG || {};
 const db = C.supabaseUrl && C.supabaseAnonKey ? createClient(C.supabaseUrl, C.supabaseAnonKey) : null;
@@ -118,7 +118,7 @@ async function roleCheck() {
     if (!data) { const r = await db.from("profiles").select("role").eq("id", user.id).single(); data = r.data; }
     if (data?.is_active === false) { showLogin("This account has been deactivated. Contact admin."); return; }
     if (["super_admin", "admin", "manager", "supervisor", "agent", "inventory", "developer", "viewer"].includes(data?.role)) {
-      userRole = data.role; myProfile = data; can = makeCan(data); showApp(); return;
+      userRole = data.role; myProfile = data; can = makeCan(data); if (!can("access.erp")) { showLogin("This account does not have ERP access."); return; } showApp(); return;
     }
     showLogin("This account does not have ERP access.");
     return;
