@@ -29,7 +29,9 @@ revoke all on function public.generate_gh_order_number(text) from public;
 create or replace function public.assign_order_number()
 returns trigger language plpgsql security definer set search_path='public' as $$
 begin
-  new.order_number := public.generate_gh_order_number(new.delivery_area);
+  if new.order_number is null or new.order_number !~ '^GH[DO]-[A-L][0-9][0-9]+$' then
+    new.order_number := public.generate_gh_order_number(new.delivery_area);
+  end if;
   return new;
 end $$;
 drop trigger if exists trg_assign_order_number on public.orders;
