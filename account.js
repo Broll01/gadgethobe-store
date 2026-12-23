@@ -233,7 +233,8 @@ $("#trackForm").addEventListener("submit", async e => {
   e.preventDefault();
   const f = new FormData(e.currentTarget), msg = $("#trackMessage"), out = $("#trackResult");
   msg.textContent = ""; out.innerHTML = "";
-  const orderNumber = String(f.get("order_number") || "").trim().toUpperCase();
+  let orderNumber = String(f.get("order_number") || "").trim().toUpperCase().replace(/\s+/g, "");
+  if (/^GH[DO][A-Z0-9]{4,}$/.test(orderNumber)) orderNumber = orderNumber.slice(0,3) + "-" + orderNumber.slice(3);
   const phone = String(f.get("phone") || "").trim();
   const turnstileToken = String(f.get("cf-turnstile-response") || "").trim();
   if (TURNSTILE_SITE_KEY && !turnstileToken) { msg.textContent = "Please complete the security check, then tap Track order again."; return; }

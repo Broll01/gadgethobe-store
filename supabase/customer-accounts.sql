@@ -57,9 +57,9 @@ language sql stable security definer set search_path = public as $$
          o.subtotal, o.delivery_area, o.delivery_charge, o.total,
          o.payment_method, o.payment_status, o.status, o.created_at
   from public.orders o
-  where upper(o.order_number) = upper(btrim(coalesce(p_order_number,'')))
+  where upper(replace(o.order_number,'-','')) = upper(replace(btrim(coalesce(p_order_number,'')),'-',''))
     and o.phone = btrim(coalesce(p_phone,''))
-    and length(btrim(coalesce(p_order_number,''))) >= 10
+    and length(btrim(coalesce(p_order_number,''))) >= 7
   limit 1;
 $$;
 revoke all on function public.guest_order_lookup(text,text) from public;
