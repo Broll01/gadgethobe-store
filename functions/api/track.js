@@ -37,9 +37,10 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ ok: false, error: turnstile.error }, 403);
   }
 
-  const orderNumber = String(body?.order_number || "").trim().toUpperCase();
+  let orderNumber = String(body?.order_number || "").trim().toUpperCase().replace(/\s+/g, "");
+  if (/^GH[A-Z0-9]{6}$/.test(orderNumber)) orderNumber = "GH-" + orderNumber.slice(2);
   const phone = String(body?.phone || "").trim();
-  if (!/^[A-Z0-9-]{10,32}$/.test(orderNumber) || !/^01\d{9}$/.test(phone)) {
+  if (!/^[A-Z0-9-]{9,32}$/.test(orderNumber) || !/^01\d{9}$/.test(phone)) {
     return jsonResponse({ ok: false, error: "Enter your order number and 11-digit phone number." }, 400);
   }
 
